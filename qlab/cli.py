@@ -11,7 +11,7 @@ import webbrowser
 from pathlib import Path
 
 from qlab.core import integrity, summary
-from qlab.core.lab import REQUIRED_GATES, Lab, LabError, find_root
+from qlab.core.lab import REQUIRED_GATES, Lab, LabError, find_root, required_gates_for
 from qlab.core.loader import build_context, entry_points
 
 EXIT_OK, EXIT_INTEGRITY, EXIT_USAGE, EXIT_RUN_ERROR = 0, 1, 2, 3
@@ -74,7 +74,11 @@ def cmd_backtest(args):
     check = integrity.verify_lab(lab)
     ev = integrity.Ledger(lab.ledger_path).find("run", args.id, args.phase)
     verdict = out["verdict"]
-    if not ev or not set(REQUIRED_GATES) <= set(ev[0]["payload"].get("gates_seen") or []) or not check["ok"]:
+    try:
+        required = required_gates_for(integrity.load_sealed(lab, args.id, args.phase)[0])
+    except integrity.IntegrityError:
+        required = REQUIRED_GATES
+    if not ev or not set(required) <= set(ev[0]["payload"].get("gates_seen") or []) or not check["ok"]:
         verdict = "ERROR"
     print(f"VERDICT {args.id} ({args.phase}): {verdict}   (decided by Python from sealed criteria)")
     for g in out["gates"]:

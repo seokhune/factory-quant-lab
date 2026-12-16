@@ -15,6 +15,7 @@ def lab_dir(tmp_path, monkeypatch):
     d.mkdir()
     shutil.copy(REPO / "lab.yaml", d / "lab.yaml")
     shutil.copytree(REPO / "data" / "sample", d / "data" / "sample")
+    shutil.copytree(REPO / "data" / "universes", d / "data" / "universes")
     shutil.copytree(REPO / "examples", d / "examples")
     for sub in ("hypotheses", "sealed", "ledger", "results", "strategies", "plugins"):
         (d / sub).mkdir(exist_ok=True)
@@ -41,3 +42,20 @@ def force_writable(path):
     import os
     import stat
     os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+
+
+def multi_bars(closes: dict, start="2021-01-04", calendars=None, opens=None, member=None):
+    """Tiny aligned multi-asset Bars (business-day grid) for engine tests."""
+    import pandas as pd
+    from qlab.core.types import Asset, Bars
+    n = len(next(iter(closes.values())))
+    idx = pd.bdate_range(start, periods=n, tz="UTC")
+    c = pd.DataFrame(closes, index=idx, dtype=float)
+    o = pd.DataFrame(opens, index=idx, dtype=float) if opens else c.copy()
+    frames = {"open": o, "high": c, "low": c, "close": c, "volume": c * 0 + 1}
+    assets = {s: Asset(s, "csv", asset_class=(calendars or {}).get(s, "etf")) for s in closes}
+    stale = pd.DataFrame(False, index=idx, columns=list(closes))
+    masks = {"stale": stale, "missing": stale.copy(), "session": ~stale,
+             "member": member if member is not None else ~stale}
+    return Bars(frames, "1d", 252, {"assets": assets, "masks": masks, "base_currency": "USD",
+                                    "policy": {"grid": "business_days"}})

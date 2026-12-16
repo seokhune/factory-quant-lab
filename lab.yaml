@@ -1,6 +1,7 @@
 # factory-quant-lab configuration. Everything is a plugin: remove, replace or add entries.
 # Integrity gates (seal, ledger, holdout, dsr_holm) are REQUIRED: if one is not mounted,
-# every run is recorded as ERROR. Core checks run after every step regardless of this file.
+# every run is recorded as ERROR. Multi-asset hypotheses also require universe_pit, and every
+# validation gate a hypothesis configures (walk_forward, purged_cv, pbo) becomes required for it. Core checks run after every step regardless of this file.
 lab:
   holdout_start: "2024-01-01"   # data on/after this date is refused until you seal the holdout phase
   holdout_end: null             # null = up to the latest bar
@@ -8,20 +9,40 @@ lab:
   dsr_threshold: 0.95           # Deflated Sharpe Ratio needed for a corrected PASS
   default_costs: {fee_bps: 10, slippage_bps: 5}
   max_missing_fraction: 0.01
+  dsr_trials: grid              # raw | grid | effective - how N for the Deflated Sharpe is counted
+  trial_cluster_rho: 0.5        # trials correlated above this count as one effective trial
+  default_cost_models:          # per asset class (multi-asset universes); sealed into each hypothesis
+    equity:    {fee_bps: 1,   slippage_bps: 2, borrow_bps_annual: 50,  funding_bps_annual: 0}
+    etf:       {fee_bps: 1,   slippage_bps: 2, borrow_bps_annual: 50,  funding_bps_annual: 0}
+    index:     {fee_bps: 1,   slippage_bps: 2, borrow_bps_annual: 50,  funding_bps_annual: 0}
+    bond:      {fee_bps: 1,   slippage_bps: 2, borrow_bps_annual: 50,  funding_bps_annual: 0}
+    commodity: {fee_bps: 2,   slippage_bps: 3, borrow_bps_annual: 100, funding_bps_annual: 0}
+    futures:   {fee_bps: 0.5, slippage_bps: 1, borrow_bps_annual: 0,   funding_bps_annual: 0}
+    fx:        {fee_bps: 0.5, slippage_bps: 1, borrow_bps_annual: 0,   funding_bps_annual: 0}
+    crypto:    {fee_bps: 10,  slippage_bps: 5, borrow_bps_annual: 500, funding_bps_annual: 0}
 
 plugins:
   - data.csv
   - data.binance_public
   - data.ccxt          # needs: pip install -e .[ccxt]   (loaded lazily)
   - data.yfinance      # needs: pip install -e .[yfinance] (loaded lazily)
-  - engine.vector
+  - calendar.builtin   # crypto_24_7, fx_24_5, weekdays, nyse
+  - engine.vector      # single-asset path (v1)
+  - engine.portfolio   # multi-asset weights-based path
   - strategy.sma_cross
   - strategy.buy_and_hold
+  - strategy.equal_weight
+  - strategy.fixed_weights   # fixed_weights, sixty_forty
+  - strategy.inverse_vol     # inverse_vol, naive_risk_parity
   - metrics.core
   - gate.seal
   - gate.ledger
   - gate.holdout
   - gate.dsr_holm
+  - gate.universe_pit   # required for every multi-asset universe
+  - gate.walk_forward   # required when a hypothesis configures validation.walk_forward
+  - gate.purged_cv      # required when configured
+  - gate.pbo            # required when configured
   - pipeline.default
   - report.html
   - dashboard

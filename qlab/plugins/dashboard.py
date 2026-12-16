@@ -2,10 +2,24 @@
 from __future__ import annotations
 
 import html
+import json
 from pathlib import Path
 
 from qlab.core import summary
 from qlab.plugins.report_html import _badge, _fmt
+
+
+def _coverage(lab, hid):
+    """Asset classes and asset count of a sealed hypothesis (from its sealed spec)."""
+    try:
+        doc = json.loads(lab.sealed_path(hid, "insample").read_text(encoding="utf-8"))
+        u = doc["spec"]["universe"]
+    except Exception:
+        return "-", 0, []
+    if "assets" in u:
+        classes = sorted({a.get("asset_class", "?") for a in u["assets"]})
+        return ", ".join(classes), len(u["assets"]), classes
+    return "single-source", len(u.get("symbols") or []), ["single"]
 
 
 class Dashboard:
@@ -15,18 +29,24 @@ class Dashboard:
     def write(self) -> Path:
         s = summary.lab_summary(self.lab)
         rows = []
+        class_count = {}
         for h in s["hypotheses"]:
             ins = h.get("insample") or {}
             ho = h.get("holdout") or {}
             holm = ins.get("holm") or {}
             link = f'<a href="{html.escape(h["id"])}/report.html">report</a>' \
                 if (self.lab.report_path(h["id"])).exists() else "-"
+            cov, n_assets, classes = _coverage(self.lab, h["id"])
+            for c in classes:
+                class_count[c] = class_count.get(c, 0) + 1
             rows.append(
                 f"<tr><td><b>{html.escape(h['id'])}</b><br><small>{html.escape(h.get('title') or '')}</small></td>"
+                f"<td>{html.escape(cov)}<br><small>{n_assets} asset(s)</small></td>"
                 f"<td>#{h['attempt_no']}</td><td>{_badge(ins.get('raw', 'PENDING'))}</td>"
                 f"<td>{_fmt(ins.get('dsr_now'))}</td><td>{_fmt(holm.get('p_adj'))}</td>"
                 f"<td>{_badge(h.get('corrected', 'PENDING'))}</td><td>{_badge(ho.get('raw', 'PENDING'))}</td>"
                 f"<td><code>{h['seal_hash'][:12]}…</code></td><td>{link}</td></tr>")
+        coverage_line = " · ".join(f"<b>{html.escape(k)}</b> {v}" for k, v in sorted(class_count.items())) or "none yet"
         chk = s["check"]
         status = _badge("PASS" if chk["ok"] else "ERROR")
         problems = "".join(f"<li>{html.escape(p)}</li>" for p in chk["problems"]) or "<li>none</li>"
@@ -38,9 +58,10 @@ table{{border-collapse:collapse}}td,th{{border:1px solid #d0d7de;padding:6px 10p
 </head><body>
 <h1>Research lab dashboard</h1>
 <p>Integrity check {status} · attempts (sealed hypotheses): <b>{s['attempts']}</b> · seals {chk['seals']} · runs {chk['runs']} ·
-Holm α = {s['alpha']} · DSR threshold {s['dsr_threshold']} · ledger head <code>{chk['ledger_head'][:16]}…</code></p>
-<table><tr><th>hypothesis</th><th>attempt</th><th>raw in-sample</th><th>DSR (current N)</th><th>Holm p<sub>adj</sub></th>
-<th>corrected</th><th>holdout</th><th>seal</th><th></th></tr>{''.join(rows) or '<tr><td colspan=9>no hypotheses sealed yet</td></tr>'}</table>
+Holm α = {s['alpha']} · DSR threshold {s['dsr_threshold']} (trials: {s.get('dsr_trials')}) · ledger head <code>{chk['ledger_head'][:16]}…</code></p>
+<p>Asset-class coverage: {coverage_line}</p>
+<table><tr><th>hypothesis</th><th>asset classes</th><th>attempt</th><th>raw in-sample</th><th>DSR (current N)</th><th>Holm p<sub>adj</sub></th>
+<th>corrected</th><th>holdout</th><th>seal</th><th></th></tr>{''.join(rows) or '<tr><td colspan=10>no hypotheses sealed yet</td></tr>'}</table>
 <h3>Integrity problems</h3><ul>{problems}</ul>
 <div class="warn">⚠️ Backtest results are hypothetical, are not proof of future performance, and are not investment advice.
 Corrected verdicts deflate every result by the number of attempts and apply Holm across hypotheses.</div>

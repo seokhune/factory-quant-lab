@@ -97,6 +97,12 @@ def n_trades(r, c):
     return int((t["kind"] == "entry").sum()) if len(t) else 0
 
 
+def n_rebalances(r, c):
+    """Number of distinct bars on which at least one trade was executed."""
+    t = c["trades"]
+    return int(t["time"].nunique()) if len(t) else 0
+
+
 def exposure(r, c):
     p = c["positions"]
     return float((p.abs().sum(axis=1) > 0).mean()) if len(p) else None
@@ -109,7 +115,7 @@ def turnover(r, c):
 
 METRICS = {f.__name__: f for f in (total_return, cagr, volatility, sharpe, sortino, max_drawdown,
                                     calmar, sr_per_period, skew, kurtosis, n_obs, n_missing,
-                                    n_trades, exposure, turnover)}
+                                    n_trades, n_rebalances, exposure, turnover)}
 ALWAYS = ("sr_per_period", "skew", "kurtosis", "n_obs", "n_missing")
 
 

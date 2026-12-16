@@ -15,6 +15,9 @@ DEFAULT_CONFIG = {
         "dsr_threshold": 0.95,      # minimum Deflated Sharpe Ratio for a corrected PASS
         "default_costs": {"fee_bps": 10.0, "slippage_bps": 5.0},
         "max_missing_fraction": 0.01,
+        "dsr_trials": "grid",       # raw | grid | effective  (see docs/multi-asset.md)
+        "trial_cluster_rho": 0.5,   # correlation above which trials count as one effective trial
+        "default_cost_models": {},  # per asset class: fee_bps, slippage_bps, borrow/funding bps p.a.
     },
     "plugins": [],
     "discover_entry_points": False,
@@ -22,6 +25,22 @@ DEFAULT_CONFIG = {
 }
 
 REQUIRED_GATES = ("seal", "ledger", "holdout", "dsr_holm")
+VALIDATION_GATES = ("walk_forward", "purged_cv", "pbo")
+
+
+def required_gates_for(spec: Optional[dict]) -> tuple:
+    """Required gates for one sealed spec: the four core gates, plus ``universe_pit`` for every
+    multi-asset universe, plus every validation gate the hypothesis configured before sealing."""
+    req = list(REQUIRED_GATES)
+    if not isinstance(spec, dict):
+        return tuple(req)
+    u = spec.get("universe")
+    if isinstance(u, dict) and "assets" in u:
+        req.append("universe_pit")
+    for g in VALIDATION_GATES:
+        if g in (spec.get("validation") or {}):
+            req.append(g)
+    return tuple(req)
 
 
 class LabError(RuntimeError):

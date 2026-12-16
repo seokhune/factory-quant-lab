@@ -1,0 +1,41 @@
+# EXAMPLE ONLY - a textbook inverse-volatility (naive risk parity) allocation across asset classes,
+# used to demonstrate the multi-asset workflow. Not a recommendation and not investment advice.
+id: multi-inverse-vol
+title: Inverse-volatility across SPY, TLT, GLD, BTC-USD, EURUSD (textbook example)
+statement: >-
+  A monthly-rebalanced inverse-volatility portfolio of US equities, US long bonds, gold,
+  bitcoin and the euro (all in USD) has a positive risk-adjusted return after costs in-sample.
+universe:
+  timeframe: 1d
+  base_currency: USD
+  calendar_policy: {grid: business_days, max_stale_bars: 5, boundary_ffill_limit: 0, fx_lag_bars: 0}
+  assets:
+    - {symbol: SPY,      source: csv, asset_class: etf,    currency: USD, calendar: nyse,        options: {path: data/sample/SPY_1d.csv.gz}}
+    - {symbol: TLT,      source: csv, asset_class: etf,    currency: USD, calendar: nyse,        options: {path: data/sample/TLT_1d.csv.gz}}
+    - {symbol: GLD,      source: csv, asset_class: etf,    currency: USD, calendar: nyse,        options: {path: data/sample/GLD_1d.csv.gz}}
+    - {symbol: BTC-USD,  source: csv, asset_class: crypto, currency: USD, calendar: crypto_24_7, options: {path: data/sample/BTC-USD_1d.csv.gz}}
+    - {symbol: EURUSD=X, source: csv, asset_class: fx,     currency: USD, calendar: fx_24_5,     options: {path: data/sample/EURUSD_X_1d.csv.gz}}
+  survivorship:
+    membership: data/universes/multi-textbook.csv   # listing / first-quote dates, no hindsight selection
+strategy:
+  name: inverse_vol
+  params: {lookback: 63}
+portfolio:
+  rebalance: monthly
+  execution: next_close
+  max_gross: 1.0
+  max_net: 1.0
+  max_weight: 0.6
+  vol_target: null
+  cash_rate_annual: 0.0
+period: {start: "2016-01-01", end: "2023-12-31"}
+costs: {fee_bps: 10, slippage_bps: 5}
+metrics: [total_return, cagr, sharpe, sortino, max_drawdown, volatility, turnover, exposure, n_rebalances]
+pass_criteria:
+  - {metric: sharpe, op: ">=", value: 0.5}
+  - {metric: max_drawdown, op: ">=", value: -0.35}
+validation:
+  param_grid: {lookback: [21, 42, 63, 126, 252]}
+  walk_forward: {n_splits: 4, mode: anchored, min_train_bars: 504, min_oos_sharpe: 0.0, min_positive_folds: 0.5}
+  purged_cv: {k: 5, label_horizon: 2, embargo_bars: 21, min_mean_sharpe: 0.0}
+  pbo: {n_blocks: 16, max_pbo: 0.5}

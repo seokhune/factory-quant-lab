@@ -1,6 +1,9 @@
-"""Interfaces shared by plugins. Multi-asset / multi-timeframe ready.
+"""Interfaces shared by plugins. Multi-asset / multi-timeframe.
 
 * ``Bars``        – aligned OHLCV panel: one DataFrame per field, columns = symbols.
+                    ``bars.meta`` carries multi-asset metadata (asset classes, currencies,
+                    calendars) and point-in-time masks (``session``, ``stale``, ``member``).
+* ``Asset``       – per-asset metadata from a hypothesis universe.
 * ``DataSource``  – base class for data plugins (CSV, ccxt, yfinance, ...).
 * ``Gate``        – base class for validation gates.
 * ``GateResult``  – PASS / FAIL / ERROR with a human-readable detail.
@@ -16,14 +19,59 @@ PASS, FAIL, ERROR = "PASS", "FAIL", "ERROR"
 FIELDS = ("open", "high", "low", "close", "volume")
 
 
+MASKS = ("session", "stale", "member", "missing")
+
+
+@dataclass
+class Asset:
+    """Metadata of one instrument in a multi-asset universe."""
+
+    symbol: str
+    source: str
+    asset_class: str = "equity"       # equity | etf | index | fx | crypto | futures | bond | commodity
+    currency: str = "USD"             # quote currency of the price series
+    calendar: str = "weekdays"        # trading calendar name (registry "calendar")
+    multiplier: float = 1.0           # contract multiplier (futures); 1 for cash instruments
+    options: Dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict:
+        return {"symbol": self.symbol, "source": self.source, "asset_class": self.asset_class,
+                "currency": self.currency, "calendar": self.calendar, "multiplier": self.multiplier}
+
+
 class Bars:
-    """Aligned OHLCV panel. Missing values stay NaN; nothing is forward-filled."""
+    """Aligned OHLCV panel. Missing values stay NaN; nothing is silently forward-filled.
+
+    ``meta`` (optional, multi-asset) holds ``assets`` (symbol -> Asset), ``base_currency``,
+    ``policy`` and boolean DataFrames in ``meta["masks"]``:
+    ``session`` (venue open that day), ``stale`` (value carried from an earlier session),
+    ``member`` (point-in-time universe membership) and ``missing`` (expected bar absent).
+    """
 
     def __init__(self, frames: Dict[str, pd.DataFrame], timeframe: str = "1d",
-                 periods_per_year: int = 365) -> None:
+                 periods_per_year: int = 365, meta: Optional[dict] = None) -> None:
         self.frames = frames  # field -> DataFrame(index=time, columns=symbols)
         self.timeframe = timeframe
         self.periods_per_year = periods_per_year
+        self.meta = meta or {}
+
+    def _meta_rows(self, pick) -> dict:
+        if not self.meta:
+            return {}
+        out = dict(self.meta)
+        out["masks"] = {k: pick(v) for k, v in (self.meta.get("masks") or {}).items()}
+        return out
+
+    def mask(self, name: str) -> Optional[pd.DataFrame]:
+        return (self.meta.get("masks") or {}).get(name)
+
+    @property
+    def assets(self) -> Dict[str, "Asset"]:
+        return self.meta.get("assets") or {}
+
+    @property
+    def is_multi(self) -> bool:
+        return bool(self.meta.get("assets"))
 
     @classmethod
     def from_symbol_frames(cls, per_symbol: Dict[str, pd.DataFrame], timeframe: str = "1d",
@@ -62,11 +110,16 @@ class Bars:
     def upto(self, n: int) -> "Bars":
         """First n rows only (used by the causality probe)."""
         return Bars({k: v.iloc[:n] for k, v in self.frames.items()}, self.timeframe,
-                    self.periods_per_year)
+                    self.periods_per_year, self._meta_rows(lambda v: v.iloc[:n]))
 
     def slice(self, start=None, end=None) -> "Bars":
         return Bars({k: v.loc[start:end] for k, v in self.frames.items()}, self.timeframe,
-                    self.periods_per_year)
+                    self.periods_per_year, self._meta_rows(lambda v: v.loc[start:end]))
+
+    def take(self, keep) -> "Bars":
+        """Rows where boolean array ``keep`` is True."""
+        return Bars({k: v.loc[keep] for k, v in self.frames.items()}, self.timeframe,
+                    self.periods_per_year, self._meta_rows(lambda v: v.loc[keep]))
 
 
 class DataSource:
@@ -156,3 +209,6 @@ class Run:
     seal_event: dict
     metrics: Dict[str, Any] = field(default_factory=dict)
     data_range: Dict[str, Any] = field(default_factory=dict)
+    # Filled by the pipeline for validation gates: "bars", "evaluate" (params -> net returns
+    # in the evaluation window), "param_grid", "returns", "extra_files" (name -> DataFrame).
+    artifacts: Dict[str, Any] = field(default_factory=dict)

@@ -80,3 +80,114 @@ def holm(pvalues: Dict[str, Optional[float]], alpha: float = 0.05) -> Dict[str, 
             stop = True
         out[k] = {"p": p, "p_adj": running, "reject": reject}
     return out
+
+
+# --------------------------------------------------------------------------
+# Effective number of trials (correlation clustering)
+# --------------------------------------------------------------------------
+def effective_trials(returns, rho: float = 0.5, min_overlap: int = 20) -> Dict[str, object]:
+    """Number of effectively independent trials among correlated return series.
+
+    Average-linkage agglomerative clustering on the correlation matrix: two clusters merge
+    while their average pairwise correlation is >= ``rho``. The number of clusters is the
+    effective trial count. A trial with too little overlap (or zero variance) is its own
+    cluster (conservative). Also returns the eigenvalue participation ratio
+    (sum lambda)^2 / sum lambda^2 as a diagnostic. ``returns``: DataFrame, one column per trial.
+    """
+    import numpy as np
+    import pandas as pd
+
+    df = pd.DataFrame(returns)
+    n = df.shape[1]
+    if n == 0:
+        return {"n_eff": 0, "n_raw": 0, "clusters": [], "n_eff_eigen": None}
+    corr = np.array(df.corr(min_periods=min_overlap).to_numpy(dtype=float), copy=True)
+    np.fill_diagonal(corr, 1.0)
+    clusters = [[i] for i in range(n)]
+
+    def link(a, b):
+        vals = corr[np.ix_(a, b)]
+        if np.isnan(vals).any():
+            return -np.inf          # unknown correlation: never merge (counts as independent)
+        return float(vals.mean())
+
+    while len(clusters) > 1:
+        best, pair = -np.inf, None
+        for i in range(len(clusters)):
+            for j in range(i + 1, len(clusters)):
+                v = link(clusters[i], clusters[j])
+                if v > best:
+                    best, pair = v, (i, j)
+        if pair is None or best < rho:
+            break
+        i, j = pair
+        clusters[i] = clusters[i] + clusters[j]
+        del clusters[j]
+    eig = None
+    if not np.isnan(corr).any():
+        lam = np.clip(np.linalg.eigvalsh(corr), 0, None)
+        eig = float(lam.sum() ** 2 / (lam ** 2).sum()) if (lam ** 2).sum() > 0 else None
+    names = list(df.columns)
+    return {"n_eff": len(clusters), "n_raw": n, "n_eff_eigen": eig,
+            "clusters": [[str(names[k]) for k in c] for c in clusters]}
+
+
+# --------------------------------------------------------------------------
+# Probability of Backtest Overfitting (CSCV)
+# --------------------------------------------------------------------------
+def pbo_cscv(returns, n_blocks: int = 16, max_combinations: int = 20000, seed: int = 0) -> Dict[str, object]:
+    """Probability of Backtest Overfitting via Combinatorially Symmetric Cross-Validation.
+
+    Bailey, Borwein, Lopez de Prado & Zhu (2017). ``returns``: T x N matrix (rows = time,
+    columns = strategy configurations). The rows are cut into ``n_blocks`` (even) contiguous
+    blocks; for every split into two halves, the configuration with the best in-sample Sharpe is
+    ranked out-of-sample. PBO = share of splits where that rank is at or below the median
+    (logit <= 0). Returns None values when undefined (fewer than 2 configs or too few rows).
+    """
+    import itertools
+
+    import numpy as np
+    import pandas as pd
+
+    m = pd.DataFrame(returns).dropna(how="any").to_numpy(dtype=float)
+    T, N = m.shape if m.ndim == 2 else (0, 0)
+    S = int(n_blocks)
+    if N < 2 or S < 2 or S % 2 or T < 2 * S:
+        return {"pbo": None, "n_configs": N, "n_splits": 0, "logits": [],
+                "reason": "need >=2 configs, an even n_blocks and >= 2 rows per block"}
+    edges = np.linspace(0, T, S + 1).astype(int)
+    cnt = np.array([edges[i + 1] - edges[i] for i in range(S)], dtype=float)
+    s1 = np.array([m[edges[i]:edges[i + 1]].sum(axis=0) for i in range(S)])
+    s2 = np.array([(m[edges[i]:edges[i + 1]] ** 2).sum(axis=0) for i in range(S)])
+    combos = list(itertools.combinations(range(S), S // 2))
+    if len(combos) > max_combinations:
+        rng = np.random.default_rng(seed)
+        combos = [combos[i] for i in sorted(rng.choice(len(combos), max_combinations, replace=False))]
+
+    def sharpe(idx):
+        n = cnt[list(idx)].sum()
+        mu = s1[list(idx)].sum(axis=0) / n
+        var = s2[list(idx)].sum(axis=0) / n - mu ** 2
+        var = var * n / max(n - 1, 1)
+        sd = np.sqrt(np.where(var > 0, var, np.nan))
+        return mu / sd
+
+    logits, degr = [], []
+    all_idx = set(range(S))
+    for c in combos:
+        is_sr = sharpe(c)
+        oos_sr = sharpe(tuple(sorted(all_idx - set(c))))
+        if np.isnan(is_sr).all() or np.isnan(oos_sr).all():
+            continue
+        best = int(np.nanargmax(is_sr))
+        valid = ~np.isnan(oos_sr)
+        rank = (oos_sr[valid] < oos_sr[best]).sum() + 0.5 * ((oos_sr[valid] == oos_sr[best]).sum() + 1)
+        w = rank / (valid.sum() + 1)
+        logits.append(float(np.log(w / (1 - w))))
+        degr.append((float(is_sr[best]), float(oos_sr[best])))
+    if not logits:
+        return {"pbo": None, "n_configs": N, "n_splits": 0, "logits": [], "reason": "no valid split"}
+    lg = np.array(logits)
+    return {"pbo": float((lg <= 0).mean()), "n_configs": N, "n_splits": len(lg),
+            "logit_median": float(np.median(lg)),
+            "is_oos_sharpe_pairs": degr[:2000], "logits": [float(x) for x in lg[:2000]]}

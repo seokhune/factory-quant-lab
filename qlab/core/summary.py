@@ -5,19 +5,71 @@ import json
 from typing import Any, Dict
 
 from . import integrity, stats
-from .lab import REQUIRED_GATES, Lab
+from .lab import Lab, required_gates_for
 from .types import ERROR, FAIL, PASS
 
 
-def effective_verdict(run_event: dict, result: dict, tampered: bool) -> str:
-    """A run can only count as PASS if every required gate ran and nothing was tampered."""
+def effective_verdict(run_event: dict, result: dict, tampered: bool, spec: dict = None) -> str:
+    """A run can only count as PASS if every required gate ran and nothing was tampered.
+
+    ``spec`` should be the sealed spec (required gates depend on it); the result's own copy is
+    only a fallback."""
     if tampered or result is None:
         return ERROR
     seen = set(run_event["payload"].get("gates_seen") or [])
-    if not set(REQUIRED_GATES) <= seen:
+    if not set(required_gates_for(spec if spec is not None else result.get("spec"))) <= seen:
         return ERROR
     v = result.get("verdict")
     return v if v in (PASS, FAIL, ERROR) else ERROR
+
+
+def _trial_frame(lab: Lab, hid: str):
+    """Stored in-sample trial returns of one hypothesis: its grid if any, else its return series."""
+    import pandas as pd
+    d = lab.result_dir(hid, "insample")
+    try:
+        if (d / "trials.csv").exists():
+            f = pd.read_csv(d / "trials.csv", index_col=0, parse_dates=True)
+            return f.add_prefix(f"{hid}:")
+        if (d / "series.csv").exists():
+            f = pd.read_csv(d / "series.csv", index_col=0, parse_dates=True)
+            if "return" in f and f["return"].notna().sum() > 2:
+                return f[["return"]].rename(columns={"return": f"{hid}"})
+    except Exception:
+        return None
+    return None
+
+
+def effective_lab_trials(lab: Lab, extra=None, exclude: str = None, rho: float = 0.5) -> Dict[str, Any]:
+    """Correlation-clustered trial count over every sealed in-sample attempt in the lab.
+
+    Attempts without stored returns (not run, or ERROR before returns) count as independent."""
+    import pandas as pd
+    ledger = integrity.Ledger(lab.ledger_path)
+    frames, unknown = [], 0
+    for e in ledger.find("seal", phase="insample"):
+        hid = e["hypothesis_id"]
+        if hid == exclude:
+            continue
+        f = _trial_frame(lab, hid)
+        if f is None:
+            unknown += 1
+        else:
+            frames.append(f)
+    if extra is not None:
+        frames.append(pd.DataFrame(extra).add_prefix("current:"))
+    elif exclude is not None:
+        unknown += 1
+    if frames:
+        allf = pd.concat(frames, axis=1)
+        allf.index = pd.to_datetime(allf.index, utc=True)
+        allf = allf.groupby(level=0).first() if allf.index.has_duplicates else allf
+        res = stats.effective_trials(allf, rho)
+    else:
+        res = {"n_eff": 0, "n_raw": 0, "clusters": [], "n_eff_eigen": None}
+    res["n_eff"] += unknown
+    res["n_unknown"] = unknown
+    return res
 
 
 def lab_summary(lab: Lab) -> Dict[str, Any]:
@@ -52,14 +104,30 @@ def lab_summary(lab: Lab) -> Dict[str, Any]:
                 res = json.loads((lab.result_dir(hid, phase) / "result.json").read_text(encoding="utf-8"))
             except Exception:
                 res = None
-            row[phase] = {"raw": effective_verdict(ev, res, tampered), "result": res, "event": ev}
+            try:
+                sealed_spec = json.loads(lab.sealed_path(hid, phase).read_text(encoding="utf-8"))["spec"]
+            except Exception:
+                sealed_spec = None
+            if sealed_spec is None:
+                tampered = True
+            row[phase] = {"raw": effective_verdict(ev, res, tampered, sealed_spec), "result": res, "event": ev}
+    mode = str(lab.settings.get("dsr_trials", "grid"))
+    rho = float(lab.settings.get("trial_cluster_rho", 0.5))
+    lab_eff = effective_lab_trials(lab, rho=rho)["n_eff"] if mode == "effective" and rows else None
     pvals = {}
     for hid, row in rows.items():
         r = row["insample"]
         if r and r["result"]:
             m = r["result"]["metrics"]
+            if mode == "raw":
+                n_now = n_attempts
+            elif mode == "effective":
+                n_now = max(lab_eff or 1, 1)
+            else:
+                n_now = max(n_attempts - 1 + int(m.get("grid_trials_eff") or 1), n_attempts)
+            r["n_trials_now"] = n_now
             d = stats.deflated_sharpe(m.get("sr_per_period"), m.get("n_obs") or 0, m.get("skew"),
-                                      m.get("kurtosis"), n_attempts, trial_srs)
+                                      m.get("kurtosis"), n_now, trial_srs)
             r["dsr_now"] = d["dsr"]
             p = stats.psr(m.get("sr_per_period"), 0.0, m.get("n_obs") or 0, m.get("skew"), m.get("kurtosis"))
             pvals[hid] = None if p is None else 1.0 - p
@@ -81,4 +149,5 @@ def lab_summary(lab: Lab) -> Dict[str, Any]:
         else:
             row["corrected"] = PASS
     return {"check": check, "attempts": n_attempts, "alpha": alpha, "dsr_threshold": thr,
+            "dsr_trials": mode, "effective_trials": lab_eff,
             "hypotheses": list(rows.values())}

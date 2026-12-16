@@ -22,7 +22,8 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from .lab import REQUIRED_GATES, Lab
+from . import universe as uni
+from .lab import REQUIRED_GATES, Lab, required_gates_for
 from .types import ERROR, FAIL, PASS, Bars, GateResult
 
 GENESIS = "0" * 64
@@ -184,7 +185,7 @@ REQUIRED_KEYS = ("id", "title", "statement", "universe", "strategy", "period", "
                  "pass_criteria")
 OPS = {">=": lambda a, b: a >= b, ">": lambda a, b: a > b, "<=": lambda a, b: a <= b,
        "<": lambda a, b: a < b}
-DERIVED_METRICS = ("dsr", "psr", "sr0")
+DERIVED_METRICS = ("dsr", "psr", "sr0", "pbo", "wf_oos_sharpe", "wf_positive_folds", "cv_mean_sharpe")
 
 
 def read_draft(lab: Lab, hid: str) -> dict:
@@ -204,11 +205,14 @@ def validate_spec(lab: Lab, ctx, spec: dict, hid: str) -> List[str]:
     if spec["id"] != hid:
         errs.append(f"id '{spec['id']}' does not match file name '{hid}'")
     u = spec["universe"]
-    for k in ("source", "symbols", "timeframe"):
-        if k not in u:
-            errs.append(f"universe.{k} is required")
-    if ctx is not None and "source" in u and u["source"] not in ctx.registry("data"):
-        errs.append(f"unknown data source '{u['source']}'")
+    if uni.is_multi(u):
+        errs.extend(uni.validate_universe(u, ctx, lab))
+    else:
+        for k in ("source", "symbols", "timeframe"):
+            if k not in u:
+                errs.append(f"universe.{k} is required")
+        if ctx is not None and "source" in u and u["source"] not in ctx.registry("data"):
+            errs.append(f"unknown data source '{u['source']}'")
     st = spec["strategy"]
     if ctx is not None and st.get("name") not in ctx.registry("strategy"):
         errs.append(f"unknown strategy '{st.get('name')}'")
@@ -239,7 +243,76 @@ def validate_spec(lab: Lab, ctx, spec: dict, hid: str) -> List[str]:
     if costs and float(costs.get("fee_bps", 0)) + float(costs.get("slippage_bps", 0)) == 0 \
             and not costs.get("allow_zero"):
         errs.append("fees and slippage are both zero; set costs.allow_zero: true to do this on purpose")
+    errs.extend(_validate_portfolio(spec))
+    errs.extend(_validate_validation(spec, ctx))
     return errs
+
+
+PORTFOLIO_DEFAULTS = {"rebalance": "monthly", "drift_threshold": None, "execution": "next_close",
+                      "max_gross": 1.0, "max_net": 1.0, "max_weight": 1.0, "vol_target": None,
+                      "vol_lookback": 63, "max_leverage": 1.0, "cash_rate_annual": 0.0,
+                      "capital": 1_000_000}
+REBALANCE = ("daily", "weekly", "monthly", "quarterly", "never")
+VALIDATION_GATES = ("walk_forward", "purged_cv", "pbo")
+
+
+def _validate_portfolio(spec: dict) -> List[str]:
+    p = spec.get("portfolio")
+    if p is None:
+        return []
+    errs = []
+    unknown = set(p) - set(PORTFOLIO_DEFAULTS)
+    if unknown:
+        errs.append(f"unknown portfolio keys: {sorted(unknown)}")
+    if p.get("rebalance", "monthly") not in REBALANCE:
+        errs.append(f"portfolio.rebalance must be one of {REBALANCE}")
+    if p.get("execution", "next_close") not in ("next_close", "next_open"):
+        errs.append("portfolio.execution must be next_close or next_open")
+    for k in ("max_gross", "max_net", "max_weight", "max_leverage"):
+        if k in p and not (isinstance(p[k], (int, float)) and p[k] > 0):
+            errs.append(f"portfolio.{k} must be > 0")
+    if p.get("vol_target") is not None and not (isinstance(p["vol_target"], (int, float)) and p["vol_target"] > 0):
+        errs.append("portfolio.vol_target must be null or > 0")
+    if p.get("execution") == "next_open" and uni.is_multi(spec):
+        cals = {a.get("calendar", uni.DEFAULT_CALENDAR.get(a.get("asset_class"), "weekdays"))
+                for a in spec["universe"]["assets"]}
+        if len(cals) > 1:
+            errs.append("portfolio.execution next_open needs one shared calendar: venues open at "
+                        "different instants, so a close-based signal could trade an earlier open. "
+                        "Use next_close for mixed calendars.")
+    return errs
+
+
+def _validate_validation(spec: dict, ctx) -> List[str]:
+    v = spec.get("validation")
+    if v is None:
+        return []
+    errs = []
+    unknown = set(v) - set(VALIDATION_GATES) - {"param_grid"}
+    if unknown:
+        errs.append(f"unknown validation keys: {sorted(unknown)}")
+    grid = v.get("param_grid") or {}
+    if not isinstance(grid, dict) or any(not isinstance(x, list) or not x for x in grid.values()):
+        errs.append("validation.param_grid must map param -> non-empty list")
+    elif ctx is not None and spec.get("strategy", {}).get("name") in ctx.registry("strategy"):
+        cls = ctx.lookup("strategy", spec["strategy"]["name"])
+        bad = set(grid) - set(cls.defaults)
+        if bad:
+            errs.append(f"validation.param_grid has params the strategy does not take: {sorted(bad)}")
+    if "pbo" in v and _grid_size(grid) < 2:
+        errs.append("validation.pbo needs a param_grid with at least 2 configurations")
+    if ctx is not None:
+        for g in VALIDATION_GATES:
+            if g in v and g not in ctx.registry("gate"):
+                errs.append(f"validation.{g} is configured but gate.{g} is not mounted in lab.yaml")
+    return errs
+
+
+def _grid_size(grid: dict) -> int:
+    n = 1
+    for vals in (grid or {}).values():
+        n *= len(vals)
+    return n if grid else 0
 
 
 def normalise_spec(lab: Lab, spec: dict) -> dict:
@@ -248,6 +321,30 @@ def normalise_spec(lab: Lab, spec: dict) -> dict:
     costs.update(spec.get("costs") or {})
     spec["costs"] = costs
     spec.setdefault("risk", {"max_gross": 1.0})
+    if uni.is_multi(spec):
+        from . import align
+        u = spec["universe"]
+        u["calendar_policy"] = align.policy_with_defaults(u.get("calendar_policy"))
+        for a in u["assets"]:
+            a.setdefault("calendar", uni.DEFAULT_CALENDAR.get(a.get("asset_class"), "weekdays"))
+            a.setdefault("multiplier", 1.0)
+            a.setdefault("options", {})
+        p = dict(PORTFOLIO_DEFAULTS)
+        p.update(spec.get("portfolio") or {})
+        spec["portfolio"] = p
+        defaults = lab.settings.get("default_cost_models") or {}
+        cm = {}
+        for ac in sorted({a["asset_class"] for a in u["assets"]}):
+            m = {"fee_bps": costs.get("fee_bps", 0), "slippage_bps": costs.get("slippage_bps", 0),
+                 "borrow_bps_annual": 0.0, "funding_bps_annual": 0.0}
+            m.update(defaults.get(ac) or {})
+            m.update((spec.get("cost_models") or {}).get(ac) or {})
+            cm[ac] = m
+        spec["cost_models"] = cm
+    elif spec.get("portfolio") is not None:
+        p = dict(PORTFOLIO_DEFAULTS)
+        p.update(spec["portfolio"])
+        spec["portfolio"] = p
     spec["period"] = {"start": str(pd.Timestamp(spec["period"]["start"]).date()),
                       "end": str(pd.Timestamp(spec["period"]["end"]).date())}
     return spec
@@ -365,6 +462,19 @@ def load_bars_guarded(lab: Lab, ctx, spec: dict, phase: str) -> Bars:
         load_sealed(lab, spec["id"], "holdout")  # raises if no valid holdout seal
     else:
         raise HoldoutError(f"unknown phase {phase}")
+    if uni.is_multi(u):
+        bars = uni.build_panel(ctx, u, req_end, hs_ts if phase != "holdout" else None,
+                               boundaries=[hs_ts] if hs_ts is not None else [])
+        keep = np.ones(len(bars.index), dtype=bool)
+        if phase != "holdout" and hs_ts is not None:
+            keep &= bars.index < hs_ts
+        if req_end is not None:
+            keep &= bars.index <= req_end
+        keep &= (bars.index + bar_length(u["timeframe"])) <= pd.Timestamp.now(tz="UTC")
+        bars = bars.take(keep)
+        if phase != "holdout" and hs_ts is not None and len(bars.index) and bars.index.max() >= hs_ts:
+            raise HoldoutError("holdout data leaked into an in-sample load")
+        return bars
     source = ctx.lookup("data", u["source"])
     end_arg = None if req_end is None else str(req_end.date())
     bars = source.load(list(u["symbols"]), u["timeframe"], None, end_arg, dict(u.get("options") or {}))
@@ -421,7 +531,8 @@ def causality_probe(strategy, bars: Bars, n_probes: int = 6, max_gross: float = 
 # --------------------------------------------------------------------------
 # results
 # --------------------------------------------------------------------------
-def write_result(lab: Lab, hid: str, phase: str, result: dict, series: pd.DataFrame) -> Tuple[Path, str]:
+def write_result(lab: Lab, hid: str, phase: str, result: dict, series: pd.DataFrame,
+                 extra: Optional[Dict[str, pd.DataFrame]] = None) -> Tuple[Path, str]:
     d = lab.result_dir(hid, phase)
     if (d / "result.json").exists():
         raise RerunError(f"results/{hid}/{phase} already exists")
@@ -431,6 +542,16 @@ def write_result(lab: Lab, hid: str, phase: str, result: dict, series: pd.DataFr
     _make_readonly(series_path)
     result = dict(result)
     result["series_sha256"] = file_sha256(series_path)
+    files = {}
+    for name, frame in (extra or {}).items():
+        if not name.replace("_", "").isalnum():
+            raise ValueError(f"bad result file name {name}")
+        fp = d / f"{name}.csv"
+        frame.to_csv(fp, na_rep="", float_format="%.10g")
+        _make_readonly(fp)
+        files[f"{name}.csv"] = file_sha256(fp)
+    if files:
+        result["files_sha256"] = files
     path = d / "result.json"
     path.write_text(json.dumps(clean_nan(result), indent=2, sort_keys=True, allow_nan=False) + "\n",
                     encoding="utf-8")
@@ -478,7 +599,12 @@ def evaluate_criteria(criteria: List[dict], metrics: dict) -> List[dict]:
 def post_run_verify(lab: Lab, ctx, hid: str, phase: str, gates_seen: List[str]) -> List[GateResult]:
     """Core re-check after a run, regardless of which plugins are mounted."""
     out = []
-    missing = [g for g in REQUIRED_GATES if g not in gates_seen]
+    try:
+        spec, _, _ = load_sealed(lab, hid, phase)
+        required = required_gates_for(spec)
+    except IntegrityError:
+        required = REQUIRED_GATES
+    missing = [g for g in required if g not in gates_seen]
     if missing:
         out.append(GateResult("core.required_gates", ERROR,
                               f"required gate(s) not active: {', '.join(missing)} - run cannot PASS"))
@@ -546,6 +672,10 @@ def verify_lab(lab: Lab) -> Dict[str, Any]:
             sp = rp.parent / "series.csv"
             if not sp.exists() or file_sha256(sp) != res.get("series_sha256"):
                 problems.append(f"{key}: series.csv missing or modified")
+            for fname, fsha in (res.get("files_sha256") or {}).items():
+                fp = rp.parent / fname
+                if not fp.exists() or file_sha256(fp) != fsha:
+                    problems.append(f"{key}: {fname} missing or modified")
     if lab.results_dir.exists():
         for p in lab.results_dir.glob("*/*/result.json"):
             if (p.parent.parent.name, p.parent.name) not in run_keys:
