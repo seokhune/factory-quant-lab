@@ -1,0 +1,14 @@
+{
+  "PreToolUse": [
+    {
+      "matcher": "Create|Edit|ApplyPatch|Execute",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python3 .factory/hooks/guard.py || python .factory/hooks/guard.py || py -3 .factory/hooks/guard.py",
+          "timeout": 15
+        }
+      ]
+    }
+  ]
+}

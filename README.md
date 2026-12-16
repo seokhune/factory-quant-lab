@@ -1,0 +1,126 @@
+# factory-quant-lab
+
+**A quant research lab you run from chat in the Factory (Droid) desktop app.**
+Hypothesis → SHA-256 pre-registration seal → public-data backtest → chart report → audit.
+Python enforces the rules and decides every verdict; the model only drafts and runs commands.
+
+English | [한국어](README.ko.md)
+
+## Quick start (about 5 minutes)
+
+```bash
+# 1) clone
+git clone https://github.com/<owner>/factory-quant-lab.git && cd factory-quant-lab
+# 2) install (Python 3.10+)
+pip install -e .
+```
+
+3. Open the `factory-quant-lab` folder in the **Factory desktop app** (Windows or macOS) and trust the folder.
+4. In the chat, type:
+
+   ```
+   /new-hypothesis BTC 50/200 SMA crossover
+   ```
+
+5. See the chart: the droid seals the idea, backtests it once on the bundled BTC/USDT daily data and
+   opens `reports/<id>/report.html` (candles + trade markers, equity, drawdown, monthly heatmap,
+   metrics, seal hash, PASS/FAIL). `reports/index.html` lists every hypothesis.
+
+No API keys, no side windows, no changes to your user settings. Everything lives in this folder.
+
+> ⚠️ The SMA crossover is a textbook example to show the workflow, nothing more. Backtest results are
+> hypothetical, are not proof of future performance and are **not investment advice**.
+
+## Chat commands (project skills)
+
+| type in chat | runs |
+|---|---|
+| `/new-hypothesis <idea>` | draft → seal → backtest → report, in one go |
+| `/seal <id>` | `python -m qlab seal <id>` |
+| `/backtest <id>` | `python -m qlab backtest <id>` then `report` |
+| `/report <id>` | `python -m qlab report <id> --open` |
+| `/audit` | `python -m qlab verify` + `python -m qlab audit` |
+| `/lab-status` | `python -m qlab status` |
+
+Project droids in `.factory/droids/`: `researcher`, `registrar`, `backtester`, `auditor` (read-only).
+A project `PreToolUse` hook (`.factory/hooks.json` → `.factory/hooks/guard.py`) blocks edits to
+`sealed/`, `ledger/` and `results/`.
+
+## The rules (enforced in code, see [AGENTS.md](AGENTS.md))
+
+1. **Seal before results**: hypothesis, period, costs, metrics and pass criteria are hashed (SHA-256) and frozen. A change is a new hypothesis and counts as an attempt.
+2. **No reruns**: one run token per seal, consumed once; every attempt goes into a hash-chained append-only ledger.
+3. **Multiple-testing correction**: Deflated Sharpe Ratio with the lab-wide attempt count + Holm across hypotheses.
+4. **Hidden holdout**: the loader refuses dates on/after `lab.holdout_start` until the holdout is sealed.
+5. **No lookahead**: next-bar-open execution, a causality probe on every strategy, fees + slippage on by default.
+6. **Null stays null**: missing data and undefined metrics are NaN/None, never 0.
+7. **ERROR > FAIL > PASS**, decided by Python, never by the model.
+8. `python -m qlab verify` catches tampering even when the hook is off; CI runs it on every push.
+
+## CLI
+
+```
+python -m qlab new <id> [--from examples/x.yaml] [--strategy sma_cross --params fast=50,slow=200]
+python -m qlab seal <id> [--phase holdout]
+python -m qlab backtest <id> [--phase holdout]
+python -m qlab report <id> [--open]
+python -m qlab dashboard | audit | verify | status | plugins
+python -m qlab fetch --source binance_public --symbol BTCUSDT --timeframe 1d   # refresh data, no key
+```
+On Windows use `py -3 -m qlab ...` if `python` is not on PATH; on macOS `python3 -m qlab ...`.
+
+## How to extend
+
+Everything is a plugin. Add a strategy, data source, metric, gate, reporter, engine or even the
+whole pipeline by dropping one file and listing it in `lab.yaml`:
+
+```python
+# strategies/my_rule.py  ->  lab.yaml: "- strategy.my_rule"
+from qlab.strategies.base import Strategy, strategy
+
+@strategy("my_rule")
+class MyRule(Strategy):
+    defaults = {"lookback": 20}
+    def target_weights(self, bars):          # row t may only use data up to the close of t
+        c = bars.close
+        m = c.rolling(self.params["lookback"]).mean()
+        return (c > m).astype(float).where(m.notna()) / len(bars.symbols)
+```
+
+Interfaces are multi-asset and multi-timeframe ready (`Bars` panel, `DataSource`, `Gate`). Third-party
+plugins can ship as packages via the `qlab.plugins` entry-point group. See
+[docs/extending.md](docs/extending.md) and [docs/architecture.md](docs/architecture.md).
+
+## Data
+
+* `data/sample/BTCUSDT_1d.csv`: Binance spot BTC/USDT daily klines (public market data, no key),
+  used for offline tests and the example.
+* `data.binance_public` (stdlib HTTPS), `data.ccxt` (`pip install -e .[ccxt]`),
+  `data.yfinance` (`pip install -e .[yfinance]`), `data.csv`.
+  Check each provider's terms for your use.
+
+## Project layout
+
+```
+.factory/        droids, skills, hooks (project scope only)
+qlab/core/       context, loader, integrity, stats, summary (not configurable away)
+qlab/plugins/    built-in plugins (data, engine, metrics, gates, pipeline, report, dashboard)
+qlab/strategies/ strategy plugins (textbook SMA crossover, buy & hold)
+hypotheses/      drafts (editable until sealed)
+sealed/ ledger/ results/   append-only lab state (commit it: it is your audit trail)
+reports/         generated HTML (git-ignored)
+docs/            architecture, extending, hardening
+```
+
+## Credits
+
+* Plugin architecture inspired by [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
+  ("everything is a plugin") and [Cordis](https://github.com/cordiverse/cordis), both MIT. No code from
+  either project is included; this is an independent Python implementation of the idea.
+* Charts: [TradingView Lightweight Charts™](https://github.com/tradingview/lightweight-charts) (Apache-2.0, vendored).
+* Statistics: Bailey & López de Prado, *The Deflated Sharpe Ratio* (2014); Holm (1979).
+* Third-party licenses: [THIRD_PARTY.md](THIRD_PARTY.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE). No live trading code is included or planned.

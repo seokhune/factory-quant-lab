@@ -1,0 +1,54 @@
+# Third-party software and data
+
+Only permissive licenses (MIT / BSD / Apache-2.0) are used. No GPL, AGPL or Commons Clause
+components are included or required. Licenses were checked against PyPI metadata, the npm
+registry and each project's LICENSE file on 2026-12-17.
+
+## Required Python dependencies
+
+| package | version tested | license | source checked |
+|---|---|---|---|
+| numpy | 2.5.5 | BSD-3-Clause (bundled parts: 0BSD, MIT, Zlib, CC0-1.0) | https://pypi.org/project/numpy/ |
+| pandas | 3.1.2 | BSD-3-Clause | https://pypi.org/project/pandas/ , https://github.com/pandas-dev/pandas/blob/main/LICENSE |
+| PyYAML | 6.0.5 | MIT | https://pypi.org/project/PyYAML/ , https://github.com/yaml/pyyaml/blob/main/LICENSE |
+
+## Optional Python dependencies (extras)
+
+| package | extra | version checked | license | source checked |
+|---|---|---|---|---|
+| ccxt | `[ccxt]` | 4.5.97 | MIT | https://pypi.org/project/ccxt/ , https://github.com/ccxt/ccxt/blob/master/LICENSE.txt |
+| yfinance | `[yfinance]` | 1.8.0 | Apache-2.0 | https://pypi.org/project/yfinance/ , https://github.com/ranaroussi/yfinance/blob/main/LICENSE.txt |
+| pytest | `[dev]` | 9.2.0 | MIT | https://pypi.org/project/pytest/ |
+
+## Vendored
+
+| component | version | license | location |
+|---|---|---|---|
+| TradingView Lightweight Charts™ (standalone production build) | 5.4.0 | Apache-2.0 | `qlab/vendor/lightweight-charts.standalone.production.js`, license text `qlab/vendor/LIGHTWEIGHT-CHARTS-LICENSE.txt` |
+
+The vendored file is unmodified (from https://unpkg.com/lightweight-charts@5.4.0/dist/). Its
+copyright header is kept, and reports show the TradingView attribution logo and link required by
+the project's terms.
+
+## Design inspiration (no code included)
+
+| project | license | what was borrowed |
+|---|---|---|
+| DeepSeek Harness (`dsh`) https://github.com/deepseek-ai/deepseek-harness | MIT | the "everything is a plugin" idea: context, services, typed events, undoable registrations |
+| Cordis https://github.com/cordiverse/cordis | MIT | same idea (the framework under dsh) |
+
+## Considered and not used
+
+| package | reason |
+|---|---|
+| backtrader, backtesting.py, vectorbt | GPL / AGPL / Commons Clause style terms, excluded by policy |
+| quantstats (Apache-2.0) | not needed; metrics are implemented in `metrics.core` to keep dependencies minimal |
+| plotly (MIT) | not needed; all charts use Lightweight Charts and HTML tables |
+
+## Data
+
+`data/sample/BTCUSDT_1d.csv` contains Binance spot BTC/USDT daily klines (2017-08-17 to
+2026-11-30, open/high/low/close/volume) downloaded from Binance's public market-data API
+(`https://data-api.binance.vision/api/v3/klines`), included only for offline tests and the
+example. Market data remains subject to the provider's terms of use; check them before any
+redistribution or commercial use.

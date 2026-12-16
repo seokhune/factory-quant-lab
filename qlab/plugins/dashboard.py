@@ -1,0 +1,55 @@
+"""dashboard - reports/index.html with every hypothesis and its corrected verdict."""
+from __future__ import annotations
+
+import html
+from pathlib import Path
+
+from qlab.core import summary
+from qlab.plugins.report_html import _badge, _fmt
+
+
+class Dashboard:
+    def __init__(self, ctx):
+        self.lab = ctx.lab
+
+    def write(self) -> Path:
+        s = summary.lab_summary(self.lab)
+        rows = []
+        for h in s["hypotheses"]:
+            ins = h.get("insample") or {}
+            ho = h.get("holdout") or {}
+            holm = ins.get("holm") or {}
+            link = f'<a href="{html.escape(h["id"])}/report.html">report</a>' \
+                if (self.lab.report_path(h["id"])).exists() else "-"
+            rows.append(
+                f"<tr><td><b>{html.escape(h['id'])}</b><br><small>{html.escape(h.get('title') or '')}</small></td>"
+                f"<td>#{h['attempt_no']}</td><td>{_badge(ins.get('raw', 'PENDING'))}</td>"
+                f"<td>{_fmt(ins.get('dsr_now'))}</td><td>{_fmt(holm.get('p_adj'))}</td>"
+                f"<td>{_badge(h.get('corrected', 'PENDING'))}</td><td>{_badge(ho.get('raw', 'PENDING'))}</td>"
+                f"<td><code>{h['seal_hash'][:12]}…</code></td><td>{link}</td></tr>")
+        chk = s["check"]
+        status = _badge("PASS" if chk["ok"] else "ERROR")
+        problems = "".join(f"<li>{html.escape(p)}</li>" for p in chk["problems"]) or "<li>none</li>"
+        page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>qlab dashboard</title>
+<style>body{{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:28px;color:#1f2328}}
+table{{border-collapse:collapse}}td,th{{border:1px solid #d0d7de;padding:6px 10px;text-align:left;vertical-align:top}}
+.badge{{color:#fff;border-radius:6px;padding:2px 9px;font-size:.8em;font-weight:600}}small{{color:#57606a}}
+.null{{color:#8c959f;font-style:italic}}.warn{{background:#fff8c5;border:1px solid #d4a72c;border-radius:8px;padding:10px 14px;margin:14px 0}}</style>
+</head><body>
+<h1>Research lab dashboard</h1>
+<p>Integrity check {status} · attempts (sealed hypotheses): <b>{s['attempts']}</b> · seals {chk['seals']} · runs {chk['runs']} ·
+Holm α = {s['alpha']} · DSR threshold {s['dsr_threshold']} · ledger head <code>{chk['ledger_head'][:16]}…</code></p>
+<table><tr><th>hypothesis</th><th>attempt</th><th>raw in-sample</th><th>DSR (current N)</th><th>Holm p<sub>adj</sub></th>
+<th>corrected</th><th>holdout</th><th>seal</th><th></th></tr>{''.join(rows) or '<tr><td colspan=9>no hypotheses sealed yet</td></tr>'}</table>
+<h3>Integrity problems</h3><ul>{problems}</ul>
+<div class="warn">⚠️ Backtest results are hypothetical, are not proof of future performance, and are not investment advice.
+Corrected verdicts deflate every result by the number of attempts and apply Holm across hypotheses.</div>
+</body></html>"""
+        out = self.lab.reports_dir / "index.html"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(page, encoding="utf-8")
+        return out
+
+
+def apply(ctx, config):
+    ctx.provide("dashboard", Dashboard(ctx))

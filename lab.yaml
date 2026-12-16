@@ -1,0 +1,35 @@
+# factory-quant-lab configuration. Everything is a plugin: remove, replace or add entries.
+# Integrity gates (seal, ledger, holdout, dsr_holm) are REQUIRED: if one is not mounted,
+# every run is recorded as ERROR. Core checks run after every step regardless of this file.
+lab:
+  holdout_start: "2024-01-01"   # data on/after this date is refused until you seal the holdout phase
+  holdout_end: null             # null = up to the latest bar
+  alpha: 0.05                   # Holm family-wise error rate across hypotheses
+  dsr_threshold: 0.95           # Deflated Sharpe Ratio needed for a corrected PASS
+  default_costs: {fee_bps: 10, slippage_bps: 5}
+  max_missing_fraction: 0.01
+
+plugins:
+  - data.csv
+  - data.binance_public
+  - data.ccxt          # needs: pip install -e .[ccxt]   (loaded lazily)
+  - data.yfinance      # needs: pip install -e .[yfinance] (loaded lazily)
+  - engine.vector
+  - strategy.sma_cross
+  - strategy.buy_and_hold
+  - metrics.core
+  - gate.seal
+  - gate.ledger
+  - gate.holdout
+  - gate.dsr_holm
+  - pipeline.default
+  - report.html
+  - dashboard
+  # Your own plugins:
+  # - strategy.my_idea                 # strategies/my_idea.py or qlab/strategies/my_idea.py
+  # - {path: plugins/my_metric.py}     # any file exposing apply(ctx, config)
+  # - {name: some_entry_point, config: {key: value}}
+
+discover_entry_points: false   # true = also mount every installed "qlab.plugins" entry point
+
+config: {}                     # per-plugin config, keyed by plugin name

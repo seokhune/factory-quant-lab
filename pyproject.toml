@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "factory-quant-lab"
+version = "0.1.0"
+description = "A chat-driven, pre-registered, audit-first quant research lab kit for the Factory (Droid) desktop app."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "factory-quant-lab contributors" }]
+dependencies = [
+  "numpy>=1.24",
+  "pandas>=2.0",
+  "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+ccxt = ["ccxt>=4.0"]
+yfinance = ["yfinance>=0.2.40"]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+qlab = "qlab.cli:main"
+
+# Third-party plugins register themselves here, e.g.
+# [project.entry-points."qlab.plugins"]
+# my_plugin = "my_package.my_plugin"
+
+[tool.setuptools]
+packages = ["qlab", "qlab.core", "qlab.plugins", "qlab.strategies"]
+
+[tool.setuptools.package-data]
+qlab = ["vendor/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

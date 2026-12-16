@@ -1,0 +1,22 @@
+# EXAMPLE ONLY - a textbook moving-average crossover used to demonstrate the workflow.
+# Not a recommendation and not investment advice.
+id: btc-sma-50-200
+title: BTC daily 50/200 SMA crossover (textbook example)
+statement: >-
+  Holding BTC/USDT only while its 50-day simple moving average is above its 200-day
+  simple moving average gives a positive risk-adjusted return after costs in-sample.
+universe:
+  source: csv
+  symbols: [BTCUSDT]
+  timeframe: 1d
+  options: {path: "data/sample/{symbol}_{timeframe}.csv"}
+strategy:
+  name: sma_cross
+  params: {fast: 50, slow: 200}
+period: {start: "2018-01-01", end: "2023-12-31"}
+costs: {fee_bps: 10, slippage_bps: 5}
+metrics: [total_return, cagr, sharpe, sortino, max_drawdown, volatility, n_trades, exposure]
+pass_criteria:
+  - {metric: sharpe, op: ">=", value: 0.5}
+  - {metric: max_drawdown, op: ">=", value: -0.6}
+  - {metric: n_trades, op: ">=", value: 3}

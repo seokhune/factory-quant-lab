@@ -1,0 +1,6 @@
+# Lab state is hashed byte-for-byte: never convert line endings (Windows checkouts).
+sealed/** -text
+ledger/** -text
+results/** -text
+data/** -text
+*.py text eol=lf
