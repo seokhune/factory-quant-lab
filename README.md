@@ -28,6 +28,16 @@ pip install -e .
 
 No API keys, no side windows, no changes to your user settings. Everything lives in this folder.
 
+**v2: multi-asset.** Mix crypto, ETFs, indices, FX and continuous futures in one universe with
+explicit calendars, point-in-time FX and membership, a weights-based portfolio engine, walk-forward /
+purged-CV / PBO gates and an effective-trials Deflated Sharpe. Try `/new-universe` or
+`python -m qlab new my-iv --from examples/multi-inverse-vol.yaml`. See [docs/multi-asset.md](docs/multi-asset.md).
+
+**Paper trading (simulation only).** Sealed hypotheses with a PASS verdict can be forward-tested on
+public bars with simulated fills, an append-only paper ledger and live-vs-backtest drift, from chat
+(`/paper-start`, `/paper-step`, `/paper-status`) or on a schedule ([docs/automation.md](docs/automation.md)).
+There is no broker, no key and no real order anywhere in this repository.
+
 > ⚠️ The SMA crossover is a textbook example to show the workflow, nothing more. Backtest results are
 > hypothetical, are not proof of future performance and are **not investment advice**.
 
@@ -41,10 +51,16 @@ No API keys, no side windows, no changes to your user settings. Everything lives
 | `/report <id>` | `python -m qlab report <id> --open` |
 | `/audit` | `python -m qlab verify` + `python -m qlab audit` |
 | `/lab-status` | `python -m qlab status` |
+| `/new-universe <idea>` | draft a multi-asset universe, check coverage (`python -m qlab universe <id>`) |
+| `/walk-forward <id>` | add walk-forward, purged CV and PBO to a draft before sealing |
+| `/paper-start <id>` | `python -m qlab paper start <id>` (simulation, PASS only) |
+| `/paper-step` | `python -m qlab paper step` (idempotent per bar) + verify + status |
+| `/paper-status` | `python -m qlab paper status` / `report` |
 
-Project droids in `.factory/droids/`: `researcher`, `registrar`, `backtester`, `auditor` (read-only).
+Project droids in `.factory/droids/`: `researcher`, `registrar`, `backtester`, `auditor` (read-only),
+`trader` (paper simulation only, no order tools).
 A project `PreToolUse` hook (`.factory/hooks.json` → `.factory/hooks/guard.py`) blocks edits to
-`sealed/`, `ledger/` and `results/`.
+`sealed/`, `ledger/`, `results/` and `paper/`.
 
 ## The rules (enforced in code, see [AGENTS.md](AGENTS.md))
 
@@ -56,6 +72,8 @@ A project `PreToolUse` hook (`.factory/hooks.json` → `.factory/hooks/guard.py`
 6. **Null stays null**: missing data and undefined metrics are NaN/None, never 0.
 7. **ERROR > FAIL > PASS**, decided by Python, never by the model.
 8. `python -m qlab verify` catches tampering even when the hook is off; CI runs it on every push.
+9. **Multi-asset honesty**: closed markets are carried and marked stale, missing bars stay NaN, FX and universe membership are point in time, and validation gates you configure become required.
+10. **Paper is not live**: paper sessions are locked to the seal, need a PASS (or an explicit exploratory label), are forward-only and live in a hash-chained ledger. No orders are ever sent.
 
 ## CLI
 
@@ -65,6 +83,9 @@ python -m qlab seal <id> [--phase holdout]
 python -m qlab backtest <id> [--phase holdout]
 python -m qlab report <id> [--open]
 python -m qlab dashboard | audit | verify | status | plugins
+python -m qlab universe <id>                                   # data coverage, no performance
+python -m qlab paper start <id> [--exploratory] [--replay-from DATE]
+python -m qlab paper step [<id>] [--bars N] [--until DATE] | status [<id>] | report [<id>] | stop <id>
 python -m qlab fetch --source binance_public --symbol BTCUSDT --timeframe 1d   # refresh data, no key
 ```
 On Windows use `py -3 -m qlab ...` if `python` is not on PATH; on macOS `python3 -m qlab ...`.
@@ -87,7 +108,7 @@ class MyRule(Strategy):
         return (c > m).astype(float).where(m.notna()) / len(bars.symbols)
 ```
 
-Interfaces are multi-asset and multi-timeframe ready (`Bars` panel, `DataSource`, `Gate`). Third-party
+Interfaces are multi-asset (`Bars` panel with metadata and point-in-time masks, `DataSource`, `Gate`, calendars). Third-party
 plugins can ship as packages via the `qlab.plugins` entry-point group. See
 [docs/extending.md](docs/extending.md) and [docs/architecture.md](docs/architecture.md).
 
@@ -95,6 +116,8 @@ plugins can ship as packages via the `qlab.plugins` entry-point group. See
 
 * `data/sample/BTCUSDT_1d.csv`: Binance spot BTC/USDT daily klines (public market data, no key),
   used for offline tests and the example.
+* `data/sample/{SPY,TLT,GLD,BTC-USD,EURUSD_X}_1d.csv.gz`: Yahoo Finance daily bars (adjusted) for the
+  multi-asset example and tests. Provenance and terms: [data/README.md](data/README.md).
 * `data.binance_public` (stdlib HTTPS), `data.ccxt` (`pip install -e .[ccxt]`),
   `data.yfinance` (`pip install -e .[yfinance]`), `data.csv`.
   Check each provider's terms for your use.
@@ -104,12 +127,14 @@ plugins can ship as packages via the `qlab.plugins` entry-point group. See
 ```
 .factory/        droids, skills, hooks (project scope only)
 qlab/core/       context, loader, integrity, stats, summary (not configurable away)
-qlab/plugins/    built-in plugins (data, engine, metrics, gates, pipeline, report, dashboard)
-qlab/strategies/ strategy plugins (textbook SMA crossover, buy & hold)
+qlab/core/       + align (calendars/FX), universe (PIT membership), validation splits, paper rules
+qlab/plugins/    built-in plugins (data, calendars, engines, metrics, gates, pipeline, reports, dashboard, paper)
+qlab/strategies/ strategy plugins (textbook: SMA crossover, buy & hold, equal weight, 60/40, inverse vol)
+paper/           paper-trading ledger (append-only, hash-chained; simulation only)
 hypotheses/      drafts (editable until sealed)
 sealed/ ledger/ results/   append-only lab state (commit it: it is your audit trail)
 reports/         generated HTML (git-ignored)
-docs/            architecture, extending, hardening
+docs/            architecture, extending, hardening, multi-asset, automation
 ```
 
 ## Credits
@@ -118,9 +143,12 @@ docs/            architecture, extending, hardening
   ("everything is a plugin") and [Cordis](https://github.com/cordiverse/cordis), both MIT. No code from
   either project is included; this is an independent Python implementation of the idea.
 * Charts: [TradingView Lightweight Charts™](https://github.com/tradingview/lightweight-charts) (Apache-2.0, vendored).
-* Statistics: Bailey & López de Prado, *The Deflated Sharpe Ratio* (2014); Holm (1979).
+* Statistics: Bailey & López de Prado, *The Deflated Sharpe Ratio* (2014); Holm (1979); Bailey, Borwein,
+  López de Prado & Zhu, *The Probability of Backtest Overfitting* (2017); López de Prado, *Advances in
+  Financial Machine Learning* (2018, purged K-fold).
 * Third-party licenses: [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE). No live trading code is included or planned.
+MIT. See [LICENSE](LICENSE). No live trading or order-execution code is included or planned; paper
+trading is a local simulation.

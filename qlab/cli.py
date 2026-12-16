@@ -182,7 +182,7 @@ def cmd_status(args):
 def cmd_plugins(args):
     lab, ctx = _ctx(args)
     print("Mounted plugins: " + ", ".join(ctx.mounted))
-    for kind in ("data", "strategy", "metric", "gate"):
+    for kind in ("data", "calendar", "strategy", "metric", "gate"):
         print(f"  {kind:<9}: " + ", ".join(sorted(ctx.registry(kind))))
     eps = entry_points()
     print("Installed entry points (qlab.plugins): " + (", ".join(sorted(eps)) or "none"))
@@ -206,6 +206,83 @@ def cmd_fetch(args):
     path.parent.mkdir(parents=True, exist_ok=True)
     out.to_csv(path, na_rep="")
     print(f"Wrote {len(out)} bars: {path}")
+    return EXIT_OK
+
+
+def cmd_paper(args):
+    from qlab.core import paper as pcore
+    lab, ctx = _ctx(args)
+    for svc in ("paper_engine", "paper_feed"):
+        if not ctx.has(svc):
+            raise LookupError(f"paper trading needs plugin providing '{svc}' (paper.engine, paper.feed in lab.yaml)")
+    eng = ctx.get("paper_engine")
+    print("SIMULATION ONLY - no broker, no keys, no real orders.")
+    if args.action == "start":
+        out = eng.start(args.id, exploratory=args.exploratory, replay_from=args.replay_from, capital=args.capital)
+        print(f"PAPER START {args.id}: session {out['session']}  label={out['label']}  mode={out['mode']}")
+        print(f"  locked to seal of {args.id}; first bar: "
+              f"{out['start_bar'] or 'the first complete bar after ' + str(out['after_bar'])}")
+        return EXIT_OK
+    ids = [args.id] if args.id else sorted({s["hypothesis_id"] for s in pcore.sessions(lab).values()
+                                             if args.action != "step" or s["stop"] is None})
+    if args.action == "step":
+        for hid in ids:
+            out = eng.step(hid, max_bars=args.bars, until=args.until)
+            msg = ("no new bar (already up to date)" if out["skipped"]
+                   else f"{len(out['new_bars'])} bar(s): {out['new_bars'][0][:10]} .. {out['new_bars'][-1][:10]}")
+            print(f"PAPER STEP {hid}: {msg}")
+        if ctx.has("paper_reporter"):
+            for hid in ids:
+                print(f"  paper report: {ctx.get('paper_reporter').write(hid)}")
+            print(f"Dashboard: {ctx.get('dashboard').write()}")
+        return EXIT_OK
+    if args.action == "stop":
+        out = eng.stop(args.id, args.reason or "")
+        print(f"PAPER STOP {args.id}: session {out['session']} closed")
+        return EXIT_OK
+    if args.action == "report":
+        for hid in ids:
+            print(f"Paper report: {ctx.get('paper_reporter').write(hid)}")
+        print(f"Dashboard: {ctx.get('dashboard').write()}")
+        return EXIT_OK
+    # status
+    items = ctx.get("paper_reporter").summaries() if ctx.has("paper_reporter") else []
+    if args.id:
+        items = [i for i in items if i["hypothesis_id"] == args.id]
+    if not items:
+        print("no paper sessions")
+    for i in items:
+        st = i["stats"]
+        f = lambda k: "null" if st.get(k) is None else f"{st[k]:.4g}"
+        print(f"  {i['session']:<28} {i['label']:<11} {i['mode']:<6} {i['status']:<7} last={str(i['last_bar'])[:10]} "
+              f"bars={st.get('n_bars', 0)} ret={f('total_return')} sharpe={f('sharpe_so_far')} "
+              f"maxdd={f('max_drawdown')} TE={f('tracking_error')}")
+    return EXIT_OK
+
+
+def cmd_universe(args):
+    """Data coverage of a draft or sealed hypothesis' universe (no performance, holdout clipped)."""
+    import yaml
+    from qlab.core import universe as uni
+    lab, ctx = _ctx(args)
+    try:
+        spec = integrity.load_sealed(lab, args.id, "insample")[0]
+    except integrity.IntegrityError:
+        spec = integrity.normalise_spec(lab, integrity.read_draft(lab, args.id))
+        errs = integrity.validate_spec(lab, ctx, spec, args.id)
+        if errs:
+            print("Universe/spec problems:\n  - " + "\n  - ".join(errs))
+            return EXIT_USAGE
+    if not uni.is_multi(spec):
+        print("single-source universe: " + ", ".join(spec["universe"]["symbols"]))
+        return EXIT_OK
+    bars = integrity.load_bars_guarded(lab, ctx, spec, "insample")
+    print(f"grid={bars.meta['policy']['grid']} bars={len(bars.index)} base={bars.meta['base_currency']}")
+    for c in uni.coverage(bars):
+        print(f"  {c['symbol']:<10} {c['asset_class']:<8} {c['currency']} {c['calendar']:<12} {c['first']} .. {c['last']} "
+              f"missing={c['missing']} stale={c['stale']} member_days={c['member_days']}")
+    for p in uni.survivorship_problems(bars):
+        print("  SURVIVORSHIP: " + p)
     return EXIT_OK
 
 
@@ -251,6 +328,22 @@ def build_parser():
     sub.add_parser("status", help="what is drafted, sealed, run").set_defaults(fn=cmd_status)
     sub.add_parser("plugins", help="list mounted plugins and registries").set_defaults(fn=cmd_plugins)
 
+    s = sub.add_parser("universe", help="data coverage of a hypothesis universe (no performance)")
+    s.add_argument("id")
+    s.set_defaults(fn=cmd_universe)
+
+    s = sub.add_parser("paper", help="paper trading simulation: start | step | status | stop | report")
+    s.add_argument("action", choices=["start", "step", "status", "stop", "report"])
+    s.add_argument("id", nargs="?", default=None, help="hypothesis id (step/status/report: all sessions if omitted)")
+    s.add_argument("--exploratory", action="store_true", help="allow a sealed non-PASS hypothesis, labelled exploratory")
+    s.add_argument("--replay-from", dest="replay_from", default=None,
+                   help="simulate over stored bars from this date (only inside an opened holdout window)")
+    s.add_argument("--capital", type=float, default=1_000_000, help="nominal capital (display only)")
+    s.add_argument("--bars", type=int, default=None, help="max bars to process in this step")
+    s.add_argument("--until", default=None, help="process bars up to this date")
+    s.add_argument("--reason", default=None)
+    s.set_defaults(fn=cmd_paper)
+
     s = sub.add_parser("fetch", help="download OHLCV to a CSV through a data plugin")
     s.add_argument("--source", default="binance_public")
     s.add_argument("--symbol", default="BTCUSDT")
@@ -274,12 +367,20 @@ def main(argv=None) -> int:
     except (integrity.SealError, integrity.RerunError, integrity.HoldoutError) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return EXIT_INTEGRITY
+    except _paper_error() as exc:
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        return EXIT_INTEGRITY
     except integrity.IntegrityError as exc:
         print(f"INTEGRITY ERROR: {exc}", file=sys.stderr)
         return EXIT_INTEGRITY
     except (LabError, FileNotFoundError, FileExistsError, ValueError, LookupError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return EXIT_USAGE
+
+
+def _paper_error():
+    from qlab.core.paper import PaperError
+    return PaperError
 
 
 if __name__ == "__main__":  # pragma: no cover

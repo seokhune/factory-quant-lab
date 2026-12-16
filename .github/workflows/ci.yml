@@ -21,6 +21,9 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Tests (offline, sample data)
         run: python -m pytest -q
+      - name: Multi-asset + paper replay demo (offline, throwaway lab copy)
+        if: matrix.os == 'ubuntu-latest'
+        run: python examples/multi_asset_demo.py
       - name: Ledger verify and seal tamper check
         run: python -m qlab verify
       - name: Hook guard smoke test (no-op outside repo)

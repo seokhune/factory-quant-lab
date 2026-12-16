@@ -46,6 +46,9 @@ plugins:
   - pipeline.default
   - report.html
   - dashboard
+  - paper.feed          # paper trading (simulation only): latest public bars via the data plugins
+  - paper.engine        # simulated fills + hash-chained paper/ledger.jsonl
+  - report.paper        # reports/paper/<id>.html and the dashboard paper section
   # Your own plugins:
   # - strategy.my_idea                 # strategies/my_idea.py or qlab/strategies/my_idea.py
   # - {path: plugins/my_metric.py}     # any file exposing apply(ctx, config)

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "factory-quant-lab"
-version = "0.1.0"
-description = "A chat-driven, pre-registered, audit-first quant research lab kit for the Factory (Droid) desktop app."
+version = "0.2.0"
+description = "A chat-driven, pre-registered, audit-first multi-asset quant research lab kit (with paper-trading simulation) for the Factory (Droid) desktop app."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"

@@ -1,6 +1,8 @@
 """data.yfinance - Yahoo Finance via yfinance. Install: pip install -e .[yfinance]
 
 Unofficial source; check Yahoo's terms for your use. 252 periods/year by default.
+Works for equities, ETFs, indices (^GSPC), FX (EURUSD=X), crypto (BTC-USD) and continuous futures
+(ES=F, front month with roll gaps). Daily bars are labelled by exchange-local session date.
 """
 import pandas as pd
 
@@ -19,7 +21,14 @@ class YFinanceSource(DataSource):
         df = yf.Ticker(symbol).history(start=start or "2000-01-01", end=end, interval=timeframe,
                                        auto_adjust=bool(options.get("auto_adjust", True)))
         df = df.rename(columns=str.lower)[["open", "high", "low", "close", "volume"]]
-        df.index = pd.to_datetime(df.index, utc=True)
+        idx = pd.DatetimeIndex(df.index)
+        if timeframe in ("1d", "1wk", "1w") and idx.tz is not None:
+            # label daily bars by their exchange-local session date (00:00 CET must not become the
+            # previous UTC day), then mark them UTC like every other source
+            idx = idx.tz_localize(None).normalize().tz_localize("UTC")
+        else:
+            idx = pd.to_datetime(idx, utc=True)
+        df.index = idx
         return df
 
 

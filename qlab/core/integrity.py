@@ -680,6 +680,10 @@ def verify_lab(lab: Lab) -> Dict[str, Any]:
         for p in lab.results_dir.glob("*/*/result.json"):
             if (p.parent.parent.name, p.parent.name) not in run_keys:
                 problems.append(f"results/{p.parent.parent.name}/{p.parent.name} has no ledger run record")
+    from . import paper as _paper
+    paper_problems = _paper.verify_paper(lab)
+    problems.extend(paper_problems)
     return {"ok": not problems, "problems": problems, "seals": len(seals), "runs": len(runs),
+            "paper_entries": len(_paper.paper_ledger(lab).entries()) if not paper_problems else None,
             "attempts": len([e for e in seals if e["phase"] == "insample"]),
             "ledger_head": ents[-1]["hash"] if ents else GENESIS}

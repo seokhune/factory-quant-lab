@@ -1,0 +1,61 @@
+# Daily paper-trading SIMULATION step. Keyless: no broker, no exchange keys, no secrets; only the
+# built-in GITHUB_TOKEN is used to push the paper ledger and reports to a separate branch.
+# DISABLED BY DEFAULT: it only runs when the repository variable QLAB_PAPER_ENABLED is "true"
+# (Settings -> Secrets and variables -> Actions -> Variables). See docs/automation.md.
+name: paper
+on:
+  schedule:
+    - cron: "30 22 * * 1-5"     # 22:30 UTC Mon-Fri, after the US close; adjust to your universe
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency:
+  group: paper
+  cancel-in-progress: false
+jobs:
+  step:
+    if: ${{ vars.QLAB_PAPER_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      PAPER_BRANCH: ${{ vars.QLAB_PAPER_BRANCH || 'paper-trading' }}
+      # Optional: space separated source:symbol:path triples refreshed before stepping, e.g.
+      # "yfinance:SPY:data/sample/SPY_1d.csv.gz binance_public:BTCUSDT:data/sample/BTCUSDT_1d.csv"
+      PAPER_FETCH: ${{ vars.QLAB_PAPER_FETCH || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Use the paper branch (created from the default branch on first run)
+        run: |
+          git config user.name "qlab-paper-bot"
+          git config user.email "qlab-paper-bot@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin "$PAPER_BRANCH"; then
+            git fetch origin "$PAPER_BRANCH" && git checkout "$PAPER_BRANCH"
+          else
+            git checkout -b "$PAPER_BRANCH"
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -e ".[yfinance]"
+      - name: Refresh public data (optional, keyless)
+        if: ${{ env.PAPER_FETCH != '' }}
+        run: |
+          for item in $PAPER_FETCH; do
+            IFS=: read -r src sym out <<< "$item"
+            python -m qlab fetch --source "$src" --symbol "$sym" --out "$out"
+          done
+      - name: Verify before
+        run: python -m qlab verify
+      - name: Paper step (idempotent per bar)
+        run: python -m qlab paper step && python -m qlab paper status
+      - name: Verify after
+        run: python -m qlab verify
+      - name: Commit paper ledger and reports
+        run: |
+          git add paper/ data/ || true
+          git add -f reports/paper reports/index.html 2>/dev/null || true
+          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
+          git commit -m "paper step $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push origin "$PAPER_BRANCH"

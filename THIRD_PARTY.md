@@ -45,10 +45,25 @@ the project's terms.
 | quantstats (Apache-2.0) | not needed; metrics are implemented in `metrics.core` to keep dependencies minimal |
 | plotly (MIT) | not needed; all charts use Lightweight Charts and HTML tables |
 
+No new dependency was added in v2: multi-asset alignment, the portfolio engine, purged CV, PBO,
+effective trials and paper trading use only numpy and pandas (BSD-3-Clause) and the standard
+library. scipy was considered and not needed. yfinance stays an optional extra (Apache-2.0).
+
 ## Data
+
+Details and terms per file: [data/README.md](data/README.md).
 
 `data/sample/BTCUSDT_1d.csv` contains Binance spot BTC/USDT daily klines (2017-08-17 to
 2026-11-30, open/high/low/close/volume) downloaded from Binance's public market-data API
 (`https://data-api.binance.vision/api/v3/klines`), included only for offline tests and the
 example. Market data remains subject to the provider's terms of use; check them before any
 redistribution or commercial use.
+
+`data/sample/{SPY,TLT,GLD,BTC-USD,EURUSD_X}_1d.csv.gz` contain daily OHLCV bars (split/dividend
+adjusted, `auto_adjust=True`) from Yahoo Finance, retrieved with yfinance 1.8.0 (Apache-2.0) on
+2026-12-16 for 2010-01-01 to 2026-11-30 (BTC-USD from 2014-09-17), gzip-compressed. Yahoo Finance
+data is provided for personal, non-commercial use under Yahoo's terms
+(https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html); the files are included only as small
+samples for offline tests and the textbook example. Refresh them yourself with
+`python -m qlab fetch --source yfinance ...` and check the terms before any redistribution or
+commercial use. No data from commercial backtesting platforms is used.

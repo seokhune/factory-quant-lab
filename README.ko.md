@@ -28,6 +28,14 @@ pip install -e .
 
 API 키 불필요, 별도 PowerShell 창 없음, 사용자 설정 변경 없음. 모든 것이 이 폴더 안에 있습니다.
 
+**v2: 다중 자산.** 코인·ETF·지수·FX·연속선물을 한 유니버스에 섞고, 거래 캘린더·시점 기준(PIT) 환율과
+편입 이력·비중 기반 포트폴리오 엔진·walk-forward/퍼지드 CV/PBO 게이트·유효 시행 횟수 기반 DSR을 씁니다.
+`/new-universe` 또는 `python -m qlab new my-iv --from examples/multi-inverse-vol.yaml`. 자세한 내용은 [docs/multi-asset.md](docs/multi-asset.md).
+
+**모의투자(시뮬레이션 전용).** 봉인되고 PASS 판정을 받은 가설만 공개 시세로 전진 테스트합니다. 체결은 시뮬레이션이고,
+append-only 페이퍼 원장과 백테스트 대비 괴리(tracking error)를 기록합니다. 채팅(`/paper-start`, `/paper-step`,
+`/paper-status`) 또는 예약 실행([docs/automation.md](docs/automation.md))으로 돌립니다. 브로커·키·실주문 코드는 어디에도 없습니다.
+
 > ⚠️ SMA 크로스오버는 작동 방식을 보여주는 교과서 예제일 뿐입니다. 백테스트 수익은 가상의 결과이며
 > 미래 성과의 증거가 아니고 **투자 권유가 아닙니다**.
 
@@ -41,10 +49,16 @@ API 키 불필요, 별도 PowerShell 창 없음, 사용자 설정 변경 없음.
 | `/report <id>` | `python -m qlab report <id> --open` |
 | `/audit` | `python -m qlab verify` + `python -m qlab audit` |
 | `/lab-status` | `python -m qlab status` |
+| `/new-universe <아이디어>` | 다중 자산 유니버스 초안 + 커버리지 확인 (`python -m qlab universe <id>`) |
+| `/walk-forward <id>` | 봉인 전 초안에 walk-forward·퍼지드 CV·PBO 추가 |
+| `/paper-start <id>` | `python -m qlab paper start <id>` (시뮬레이션, PASS만) |
+| `/paper-step` | `python -m qlab paper step` (봉 단위 멱등) + verify + status |
+| `/paper-status` | `python -m qlab paper status` / `report` |
 
-`.factory/droids/`의 프로젝트 드로이드: `researcher`, `registrar`, `backtester`, `auditor`(읽기 전용).
+`.factory/droids/`의 프로젝트 드로이드: `researcher`, `registrar`, `backtester`, `auditor`(읽기 전용),
+`trader`(모의투자 시뮬레이션 전용, 주문 도구 없음).
 프로젝트 `PreToolUse` 훅(`.factory/hooks.json` → `.factory/hooks/guard.py`)이 `sealed/`, `ledger/`,
-`results/` 수정을 막습니다.
+`results/`, `paper/` 수정을 막습니다.
 
 ## 규칙 (코드로 집행, [AGENTS.md](AGENTS.md) 참고)
 
@@ -56,6 +70,8 @@ API 키 불필요, 별도 PowerShell 창 없음, 사용자 설정 변경 없음.
 6. **결측은 결측**: 빠진 데이터와 정의되지 않는 지표는 NaN/None, 절대 0이 아님.
 7. **ERROR > FAIL > PASS**, 판정은 Python이 하며 모델이 하지 않음.
 8. 훅이 꺼져 있어도 `python -m qlab verify`가 변조를 잡고, CI가 매 푸시마다 실행.
+9. **다중 자산 정직성**: 휴장일 값은 이월하되 stale 표시, 빠진 봉은 NaN, 환율·편입은 시점 기준, 설정한 검증 게이트는 필수.
+10. **모의투자는 실거래가 아님**: 봉인 해시에 고정, PASS(또는 명시적 exploratory 표시) 필요, 전진 전용, 해시 체인 원장. 주문은 절대 나가지 않음.
 
 ## CLI
 
@@ -65,6 +81,9 @@ python -m qlab seal <id> [--phase holdout]
 python -m qlab backtest <id> [--phase holdout]
 python -m qlab report <id> [--open]
 python -m qlab dashboard | audit | verify | status | plugins
+python -m qlab universe <id>                                   # 데이터 커버리지 (성과 없음)
+python -m qlab paper start <id> [--exploratory] [--replay-from DATE]
+python -m qlab paper step [<id>] [--bars N] [--until DATE] | status [<id>] | report [<id>] | stop <id>
 python -m qlab fetch --source binance_public --symbol BTCUSDT --timeframe 1d   # 키 없이 데이터 갱신
 ```
 Windows에서 `python`이 없으면 `py -3 -m qlab ...`, macOS는 `python3 -m qlab ...`.
@@ -81,8 +100,10 @@ Windows에서 `python`이 없으면 `py -3 -m qlab ...`, macOS는 `python3 -m ql
 * 플러그인 구조는 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)("everything is a plugin")와
   [Cordis](https://github.com/cordiverse/cordis)(둘 다 MIT)에서 영감을 받았습니다. 두 프로젝트의 코드는 포함하지 않은 독립 Python 구현입니다.
 * 차트: [TradingView Lightweight Charts™](https://github.com/tradingview/lightweight-charts) (Apache-2.0, 동봉).
+* 통계: Deflated Sharpe Ratio(Bailey & López de Prado 2014), Holm(1979), PBO/CSCV(Bailey 외 2017), 퍼지드 K-fold(López de Prado 2018).
+* 데이터 출처와 약관: [data/README.md](data/README.md).
 * 서드파티 라이선스: [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## 라이선스
 
-MIT. [LICENSE](LICENSE) 참고. 실거래 코드는 포함하지 않으며 계획도 없습니다.
+MIT. [LICENSE](LICENSE) 참고. 실거래·주문 실행 코드는 포함하지 않으며 계획도 없습니다. 모의투자는 로컬 시뮬레이션입니다.

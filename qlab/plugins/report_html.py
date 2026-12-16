@@ -339,7 +339,7 @@ select{{font-size:.9em;padding:2px 6px}}
 <header>
   <div>{_badge(corrected).replace('class="badge"', 'class="badge big"')} <b>corrected verdict</b>
    &nbsp; raw in-sample: {_badge(ins.get('raw', 'PENDING'))}
-   &nbsp; DSR (N={summ['attempts']} attempts): {_fmt(ins.get('dsr_now'))}
+   &nbsp; DSR (N={ins.get('n_trials_now', summ['attempts'])} trials, {summ['attempts']} attempts): {_fmt(ins.get('dsr_now'))}
    &nbsp; Holm p<sub>adj</sub>: {_fmt(holm.get('p_adj'))}</div>
   <h1 style="margin:10px 0 4px">{html.escape(spec.get('title') or hid)}</h1>
   <div><b>Hypothesis:</b> {html.escape(spec.get('statement') or '')}</div>

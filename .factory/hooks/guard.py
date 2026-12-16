@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse guard: block direct edits to sealed/, ledger/ and results/.
+"""PreToolUse guard: block direct edits to sealed/, ledger/, results/ and paper/.
 
 * stdlib only; works with python, python3 or py on Windows, macOS and Linux
 * the repo root is derived from this file's location, never from settings
@@ -18,7 +18,7 @@ import posixpath
 import re
 import sys
 
-PROTECTED = ("sealed", "ledger", "results")
+PROTECTED = ("sealed", "ledger", "results", "paper")
 EDIT_TOOLS = {"Create", "Edit", "ApplyPatch", "Write", "MultiEdit", "NotebookEdit"}
 SHELL_TOOLS = {"Execute", "Bash"}
 MUTATING = re.compile(
@@ -97,9 +97,9 @@ def decide(event: dict, root: str = REPO_ROOT):
         if not inside(resolve(cwd, cwd), root) and _norm(root, _is_windows_path(root)) not in \
                 _norm(cmd, _is_windows_path(root)):
             return None  # session outside this repo: not our business
-        mentions = re.search(r"(^|[\s\"'=/\\])(sealed|ledger|results)([\\/]|\s|$|[\"'])", cmd, re.IGNORECASE)
+        mentions = re.search(r"(^|[\s\"'=/\\])(sealed|ledger|results|paper)([\\/]|\s|$|[\"'])", cmd, re.IGNORECASE)
         if mentions and MUTATING.search(cmd):
-            return ("Shell commands that modify sealed/, ledger/ or results/ are blocked. "
+            return ("Shell commands that modify sealed/, ledger/, results/ or paper/ are blocked. "
                     "Use `python -m qlab` commands instead.")
     return None
 

@@ -9,6 +9,7 @@ when it is unmounted. Add one file, list it in `lab.yaml`, done. No edits to `ql
 | a data source | `plugins/data_<name>.py` | `data.<name>` | `ctx.register("data", name, DataSource)` |
 | a metric | `plugins/metrics_<name>.py` | `metrics.<name>` | `ctx.register("metric", name, fn)` |
 | a validation gate | `plugins/gate_<name>.py` | `gate.<name>` | `ctx.register("gate", name, Gate)` |
+| a trading calendar | `plugins/calendar_<name>.py` | `calendar.<name>` | `ctx.register("calendar", name, obj_with_sessions)` |
 | an engine / reporter / dashboard / pipeline | `plugins/<kind>_<name>.py` | `<kind>.<name>` | `ctx.provide("engine" | "reporter" | "dashboard" | "pipeline", obj)` |
 | a pip-installable plugin | your package | its entry-point name | entry point group `qlab.plugins` |
 
@@ -136,3 +137,35 @@ my_feed = "my_package.my_feed"   # module exposing apply(ctx, config)
 ```
 
 List `my_feed` in `lab.yaml`, or set `discover_entry_points: true` to mount every installed one.
+
+## Multi-asset strategies
+
+A multi-asset `bars` carries metadata: `bars.assets[sym].asset_class / currency / calendar`,
+and point-in-time masks `bars.mask("member" | "stale" | "missing" | "session")`. Use
+`qlab.core.universe.investable(bars)` (member AND priced) to decide which assets may get a weight;
+the engine forces non-member weights to 0 anyway. Exclude `stale` rows when estimating volatility
+(see `qlab/strategies/inverse_vol.py`). Return target weights per row; the portfolio engine applies
+the sealed rebalance schedule, caps and costs.
+
+## Validation gate template
+
+```python
+# plugins/gate_my_check.py
+from qlab.core.types import ERROR, FAIL, PASS, Gate, GateResult
+from qlab.plugins._validation_common import trial_matrix
+
+
+class MyCheck(Gate):
+    name = "my_check"
+
+    def after_run(self, ctx, run, result):
+        m = trial_matrix(run)        # eval-window returns of every sealed param_grid config (or None)
+        if m is None:
+            return GateResult(self.name, ERROR, "no returns")
+        ...
+        return GateResult(self.name, PASS, "detail")
+
+
+def apply(ctx, config):
+    ctx.register("gate", "my_check", MyCheck())
+```

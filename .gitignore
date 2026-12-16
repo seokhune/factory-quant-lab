@@ -10,3 +10,4 @@ reports/
 data/cache/
 .factory/settings.local.json
 .DS_Store
+paper/cron.log

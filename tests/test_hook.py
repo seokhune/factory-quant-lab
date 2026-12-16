@@ -78,3 +78,13 @@ def test_hooks_json_is_cross_platform():
     cmd = cfg["PreToolUse"][0]["hooks"][0]["command"]
     assert "$" not in cmd and "%" not in cmd  # works in both /bin/sh and cmd.exe
     assert "python" in cmd and "py -3" in cmd
+
+
+def test_paper_ledger_is_protected_like_lab_state():
+    root = str(REPO)
+    ev = {"tool_name": "Edit", "cwd": root, "tool_input": {"file_path": str(REPO / "paper" / "ledger.jsonl")}}
+    assert guard.decide(ev, root)
+    ev = {"tool_name": "Execute", "cwd": root, "tool_input": {"command": "rm paper/ledger.jsonl"}}
+    assert guard.decide(ev, root)
+    ev = {"tool_name": "Execute", "cwd": root, "tool_input": {"command": "python -m qlab paper step"}}
+    assert guard.decide(ev, root) is None
