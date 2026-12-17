@@ -37,6 +37,22 @@ already set. While figuring out what to do with it, I found Factory Workstreams 
 An unattended agent is exactly the setup where research quietly goes wrong: reruns until something passes, peeking at
 the holdout, criteria edited after the fact. So this kit puts the discipline in code, not in the prompt.
 
+### Mistakes I made, now rules in code
+
+Every rule here comes from something that went wrong in my own research before this kit existed.
+
+| What went wrong | What the kit enforces now |
+|---|---|
+| Tried hundreds of variants; a good Sharpe turned out to be luck | Every attempt, failed or crashed, goes in the ledger. Deflated Sharpe + Holm raise the bar with each one |
+| Tweaked criteria and reran until something passed | Spec is sealed before any result. One run per seal; a change is a new, counted hypothesis |
+| Used today's asset list for the past (survivorship) | Point-in-time membership required; non-members get weight 0 (gate `universe_pit`) |
+| Peeked at the holdout "just once" | Loader refuses holdout dates until the holdout has its own seal |
+| A crashed run or silent fallback looked like a result | ERROR > FAIL > PASS. ERROR is never a conclusion |
+| Zero-cost backtests looked amazing | Zero fees + slippage is rejected unless explicitly allowed |
+| Great in-sample, collapsed out of sample | Walk-forward, purged CV and PBO gates |
+| Ideas that only looked good after the fact | Labelled `exploratory`, shown separately, never counted as validated |
+| Couldn't reproduce an old number | Data files are SHA-256 hashed into every result |
+
 ## Roadmap: learning in public
 
 While the autonomous run goes on, I'll log the difficulties and failure modes that come up (where the agent got stuck,
