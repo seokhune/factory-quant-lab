@@ -27,6 +27,29 @@ flowchart LR
   R -->|PASS| P[Paper<br/>simulation]
 ```
 
+## Why I built this
+
+[Guildmas](https://x.com/FactoryAI) is how I got into Factory. Right after, I hit a real problem: I'm about to leave for
+military basic training, in the middle of a quant and economics research project whose framework and direction were
+already set. While figuring out what to do with it, I found Factory Workstreams and decided to run an experiment:
+**how far can fully autonomous research go while I can't see it or step in at all?**
+
+An unattended agent is exactly the setup where research quietly goes wrong: reruns until something passes, peeking at
+the holdout, criteria edited after the fact. So this kit puts the discipline in code, not in the prompt.
+
+## Roadmap: learning in public
+
+While the autonomous run goes on, I'll log the difficulties and failure modes that come up (where the agent got stuck,
+which guardrails it pushed against, what broke without supervision) and turn them into rules, tests and docs here.
+Whatever can be shared will be open-sourced in this repo. Private research ideas, strategies and results stay private.
+
+- [x] Pre-registration seals, hash-chained ledger, hidden holdout, overfitting gates
+- [x] Multi-asset portfolios and paper-trading simulation
+- [x] End-to-end run in Factory web (cloud session)
+- [ ] Post-run report: problems found during the unattended run, and the fixes
+- [ ] Intraday bars and futures roll support
+- [ ] Windows / macOS desktop app verification
+
 ## 60-second quickstart in the Factory app
 
 1. Open this repository in Factory (desktop app, or Factory web with a cloud Environment whose
