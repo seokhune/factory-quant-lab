@@ -103,6 +103,7 @@ The textbook crossover fails here, which is the point: the lab reports it honest
 | **Validation** | Deflated Sharpe with lab-wide effective trials, Holm across hypotheses, walk-forward, purged K-fold CV, PBO (CSCV) |
 | **Reports** | candles with trade markers, equity vs benchmark, drawdown, weights, monthly heatmap, seal hash, verdict; a lab-wide dashboard |
 | **Paper trading** | forward-only simulation on public bars, simulated fills, hash-chained paper ledger, live-vs-backtest drift; no orders ever |
+| **Unattended autopilot** | hypothesis queue, failure memory, daily attempt budget, auto seal only inside a human-sealed policy, cross-vendor read-only red team whose HOLD blocks paper, safety stops; runs as a scheduled Factory Automation ([docs](docs/automation-unattended.md)) |
 | **Model routing** | per-droid model profiles (`budget` default, `balanced`, `quality`), `--brief` output capped at 1,400 characters |
 | **Plugins** | strategies, data sources, metrics, gates, reporters, engines, even the pipeline: one file + one line in `lab.yaml` |
 
@@ -135,6 +136,7 @@ The textbook crossover fails here, which is the point: the lab reports it honest
 * [Architecture](docs/architecture.md) · [Extending (plugins)](docs/extending.md)
 * [Multi-asset and validation gates](docs/multi-asset.md)
 * [Automation, cloud Environments, tokens and cost](docs/automation.md)
+* [Unattended research (autopilot)](docs/automation-unattended.md)
 * [Hardening](docs/hardening.md) · [Agent rules (AGENTS.md)](AGENTS.md) · [Data provenance](data/README.md)
 
 </details>

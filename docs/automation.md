@@ -103,6 +103,9 @@ Register-ScheduledTask -TaskName "qlab-paper-step" -Action $a -Trigger $t
 
 ## Nightly research runs
 
+For unattended *research* (queue → auto seal inside a human-sealed policy → run → red team →
+failure memory, around the clock) see [automation-unattended.md](automation-unattended.md).
+
 Backtests are one-shot by design (one run per seal), so there is nothing to "re-run nightly".
 What can be scheduled is `python -m qlab audit` (corrected verdicts get stricter as attempts
 grow) and `python -m qlab verify`, which CI already runs on every push.

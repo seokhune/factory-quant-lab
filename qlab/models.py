@@ -27,16 +27,19 @@ DEFAULT_MODELS = {
         "cheap": {"model": "claude-haiku-5-5", "reasoningEffort": "low"},      # 0.04x
         "mid": {"model": "claude-sonnet-5-5", "reasoningEffort": "medium"},    # 0.8x
         "strong": {"model": "claude-opus-5-5", "reasoningEffort": "high"},     # 1.6x
+        # other-vendor tiers for the red-team droid (it must not share the researcher's vendor)
+        "cheap_alt": {"model": "gpt-6-luna", "reasoningEffort": "low"},        # 0.04x
+        "mid_alt": {"model": "gpt-6.2-sol", "reasoningEffort": "medium"},      # 0.8x
     },
     "profiles": {
         "budget": {"registrar": "cheap", "backtester": "cheap", "trader": "cheap", "lab-status": "cheap",
-                   "auditor": "cheap", "researcher": "cheap"},
+                   "auditor": "cheap", "researcher": "cheap", "redteam": "cheap_alt"},
         "balanced": {"registrar": "cheap", "backtester": "cheap", "trader": "cheap", "lab-status": "cheap",
-                     "auditor": "mid", "researcher": "mid"},
+                     "auditor": "mid", "researcher": "mid", "redteam": "mid_alt"},
         "quality": {"registrar": "cheap", "backtester": "cheap", "trader": "cheap", "lab-status": "cheap",
-                    "auditor": "mid", "researcher": "strong"},
+                    "auditor": "mid", "researcher": "strong", "redteam": "mid_alt"},
         "inherit": {"registrar": "inherit", "backtester": "inherit", "trader": "inherit",
-                    "lab-status": "inherit", "auditor": "inherit", "researcher": "inherit"},
+                    "lab-status": "inherit", "auditor": "inherit", "researcher": "inherit", "redteam": "inherit"},
     },
 }
 

@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""PreToolUse guard: block direct edits to sealed/, ledger/, results/ and paper/.
+"""PreToolUse guard: block direct edits to sealed/, ledger/, results/, paper/, autopilot/ and
+hypotheses/queue/ (lab state; the autopilot's failure memory, policy and stop marker are append-only
+or human-only and change only through `python -m qlab` commands).
 
 * stdlib only; works with python, python3 or py on Windows, macOS and Linux
 * the repo root is derived from this file's location, never from settings
 * no-op (exit 0, no output) when the session or the target is outside the repo
 * returns a JSON "deny" decision on stdout (exit 0), as documented by Factory
 
-Only `python -m qlab ...` may write those folders. This hook is a convenience;
+Only `python -m qlab ...` may write those folders (queue items: `qlab queue add`; failure memory,
+red-team notes, stops: `qlab autopilot ...`; the policy is edited and sealed by a human). This hook is a convenience;
 `python -m qlab verify` detects tampering even when the hook is not active.
 """
 from __future__ import annotations
@@ -18,7 +21,8 @@ import posixpath
 import re
 import sys
 
-PROTECTED = ("sealed", "ledger", "results", "paper")
+PROTECTED = ("sealed", "ledger", "results", "paper", "autopilot")
+PROTECTED_NESTED = ("hypotheses/queue",)  # sub-folders of otherwise editable folders
 EDIT_TOOLS = {"Create", "Edit", "ApplyPatch", "Write", "MultiEdit", "NotebookEdit"}
 SHELL_TOOLS = {"Execute", "Bash"}
 MUTATING = re.compile(
@@ -67,7 +71,13 @@ def protected_part(path: str, root: str):
     windows = _is_windows_path(path) or _is_windows_path(root)
     rel = _norm(path, windows)[len(_norm(root, windows)):].lstrip("\\/")
     first = re.split(r"[\\/]", rel)[0] if rel else ""
-    return first if first.lower() in PROTECTED else None
+    if first.lower() in PROTECTED:
+        return first
+    rel_l = rel.replace("\\", "/").lower()
+    for nested in PROTECTED_NESTED:
+        if rel_l == nested or rel_l.startswith(nested + "/"):
+            return nested
+    return None
 
 
 def _patch_paths(patch: str):
@@ -104,10 +114,11 @@ def decide(event: dict, root: str = REPO_ROOT):
         if not inside(resolve(cwd, cwd), root) and _norm(root, _is_windows_path(root)) not in \
                 _norm(cmd, _is_windows_path(root)):
             return None  # session outside this repo: not our business
-        mentions = re.search(r"(^|[\s\"'=/\\])(sealed|ledger|results|paper)([\\/]|\s|$|[\"'])", cmd, re.IGNORECASE)
+        mentions = re.search(r"(^|[\s\"'=/\\])(sealed|ledger|results|paper|autopilot|hypotheses[\\/]+queue)"
+                             r"([\\/]|\s|$|[\"'])", cmd, re.IGNORECASE)
         if mentions and MUTATING.search(cmd):
-            return ("Shell commands that modify sealed/, ledger/, results/ or paper/ are blocked. "
-                    "Use `python -m qlab` commands instead.")
+            return ("Shell commands that modify sealed/, ledger/, results/, paper/, autopilot/ or hypotheses/queue/ "
+                    "are blocked. Use `python -m qlab` commands instead.")
     return None
 
 

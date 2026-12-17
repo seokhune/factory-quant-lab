@@ -15,11 +15,13 @@
 | `/paper-start <id>` | `qlab paper start <id>` (simulation, PASS only) |
 | `/paper-step` | `qlab paper step` (idempotent per bar) + verify + status |
 | `/paper-status` | `qlab paper status` / `report` |
+| `/autopilot` | one unattended cycle for a scheduled Automation ([automation-unattended.md](automation-unattended.md)) |
 
 Project droids in `.factory/droids/`: `researcher`, `registrar`, `backtester`, `lab-status`,
-`auditor` (read-only), `trader` (paper simulation only, no order tools).
-A project `PreToolUse` hook (`.factory/hooks.json` → `.factory/hooks/guard.py`) blocks edits to
-`sealed/`, `ledger/`, `results/` and `paper/`, and rejects chained shell commands.
+`auditor` (read-only), `trader` (paper simulation only, no order tools), `redteam` (read-only,
+another model vendor than `researcher`). A project `PreToolUse` hook (`.factory/hooks.json` →
+`.factory/hooks/guard.py`) blocks edits to `sealed/`, `ledger/`, `results/`, `paper/`, `autopilot/`
+and `hypotheses/queue/`, and rejects chained shell commands.
 
 ## CLI
 
@@ -36,7 +38,12 @@ python -m qlab models show|apply [--profile budget|balanced|quality|inherit] [--
 python -m qlab paper start <id> [--exploratory] [--replay-from DATE]
 python -m qlab paper step [<id>] [--bars N] [--until DATE] | status [<id>] | report [<id>] | stop <id>
 python -m qlab fetch --source binance_public --symbol BTCUSDT --timeframe 1d   # refresh data, no key
+python -m qlab queue add|next [--draft]|list                # plugin command (autopilot)
+python -m qlab autopilot status|preflight|policy show|policy seal|seal <id>|memory|redteam <id>|digest|resume
 ```
+
+Plugins can add CLI commands: `ctx.register("cli", name, obj)` with `help`, `add_arguments(parser)`
+and `run(args)`; built-in commands cannot be replaced.
 
 * `run`, `backtest`, `report`, `audit`, `verify`, `status`, `paper` and `models` accept `--brief`:
   at most 1,400 characters, relative paths. Skills always use it.

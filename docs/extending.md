@@ -11,6 +11,7 @@ when it is unmounted. Add one file, list it in `lab.yaml`, done. No edits to `ql
 | a validation gate | `plugins/gate_<name>.py` | `gate.<name>` | `ctx.register("gate", name, Gate)` |
 | a trading calendar | `plugins/calendar_<name>.py` | `calendar.<name>` | `ctx.register("calendar", name, obj_with_sessions)` |
 | an engine / reporter / dashboard / pipeline | `plugins/<kind>_<name>.py` | `<kind>.<name>` | `ctx.provide("engine" | "reporter" | "dashboard" | "pipeline", obj)` |
+| a CLI command | `plugins/<name>.py` | `<name>` | `ctx.register("cli", name, obj)` (`help`, `add_arguments(parser)`, `run(args)`; see `qlab/plugins/autopilot.py`) |
 | a pip-installable plugin | your package | its entry-point name | entry point group `qlab.plugins` |
 
 Check what is mounted with `python -m qlab plugins`.

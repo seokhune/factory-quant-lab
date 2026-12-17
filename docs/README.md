@@ -7,6 +7,7 @@
 | [extending.md](extending.md) | add a strategy, data source, metric, gate, reporter or engine |
 | [multi-asset.md](multi-asset.md) | calendars, point-in-time FX and membership, portfolio engine, validation gates |
 | [automation.md](automation.md) | cloud sessions and Environments, scheduled paper steps, tokens and cost |
+| [automation-unattended.md](automation-unattended.md) | unattended research: queue, failure memory, budget, auto-seal policy, red team, safety stops, the Automation prompt |
 | [hardening.md](hardening.md) | optional user-level settings and branch protection |
 | [../AGENTS.md](../AGENTS.md) | the rules every agent in the lab follows |
 | [../THIRD_PARTY.md](../THIRD_PARTY.md) | third-party licenses |

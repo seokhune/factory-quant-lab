@@ -543,7 +543,7 @@ def _brief(s):
     return s
 
 
-def build_parser():
+def build_parser(extra=None):
     p = argparse.ArgumentParser(prog="qlab", description="Pre-registered quant research lab")
     p.add_argument("--root", default=None, help="lab folder (default: nearest folder with lab.yaml)")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -638,7 +638,38 @@ def build_parser():
     s.add_argument("--end", default=None)
     s.add_argument("--out", default=None)
     s.set_defaults(fn=cmd_fetch)
+    # Commands added by mounted plugins: ctx.register("cli", name, obj with help, add_arguments(parser), run(args)).
+    for name, c in sorted((extra or {}).items()):
+        if name in sub.choices:
+            continue  # built-in commands cannot be replaced by a plugin
+        s = sub.add_parser(name, help=getattr(c, "help", None))
+        c.add_arguments(s)
+        s.set_defaults(fn=c.run)
     return p
+
+
+def _plugin_commands(argv):
+    """CLI commands registered by mounted plugins, loaded only when argv names a non built-in command."""
+    root, cmd, i = None, None, 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--root" and i + 1 < len(argv):
+            root, i = argv[i + 1], i + 2
+            continue
+        if a.startswith("--root="):
+            root = a.split("=", 1)[1]
+        elif not a.startswith("-"):
+            cmd = a
+            break
+        i += 1
+    if cmd is None or cmd in BUILTIN_COMMANDS:
+        return {}
+    try:
+        lab = Lab(find_root(root))
+        return build_context(lab).registry("cli")
+    except Exception as exc:  # unknown command after all: argparse reports it
+        print(f"(plugin commands not loaded: {exc})", file=sys.stderr)
+        return {}
 
 
 def main(argv=None) -> int:
@@ -647,7 +678,8 @@ def main(argv=None) -> int:
             stream.reconfigure(errors="replace")
         except Exception:
             pass
-    args = build_parser().parse_args(argv)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    args = build_parser(_plugin_commands(argv)).parse_args(argv)
     try:
         return args.fn(args)
     except (integrity.SealError, integrity.RerunError, integrity.HoldoutError) as exc:
@@ -676,6 +708,9 @@ def _paper_error():
     from qlab.core.paper import PaperError
     return PaperError
 
+
+BUILTIN_COMMANDS = frozenset(next(a for a in build_parser()._actions
+                                   if isinstance(a, argparse._SubParsersAction)).choices)
 
 if __name__ == "__main__":  # pragma: no cover
     sys.exit(main())
