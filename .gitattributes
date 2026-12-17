@@ -5,3 +5,8 @@ results/** -text
 data/** -text
 *.py text eol=lf
 *.gz binary
+.factory/** text eol=lf
+*.md text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.json text eol=lf
