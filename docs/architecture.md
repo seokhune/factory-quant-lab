@@ -21,10 +21,12 @@ lab.yaml ──► loader ──► Context ─┬─ services   ctx.provide("pi
 
 | plugin | provides |
 |---|---|
-| `data.csv`, `data.binance_public`, `data.ccxt`, `data.yfinance` | data sources (`DataSource`) |
+| `data.csv`, `data.binance_public`, `data.binance_vision`, `data.fred`, `data.ccxt`, `data.yfinance` | data sources (`DataSource`) |
 | `calendar.builtin` | registry `calendar`: nyse, fx_24_5, crypto_24_7, weekdays |
 | `engine.vector` | service `engine` (single-asset v1 path, next-bar-open execution, costs) |
 | `engine.portfolio` | service `portfolio_engine` (multi-asset weights, rebalancing, per-class costs, caps, vol target, cash) |
+| `execution.lean` | registry `execution_model`: opt-in maker/taker fees, volume-share slippage, limit/stop fills, perpetual funding |
+| `report.quantstats` | optional QuantStats tear sheet after each report (skipped if not installed) |
 | `strategy.sma_cross`, `strategy.buy_and_hold`, `strategy.equal_weight`, `strategy.fixed_weights`, `strategy.inverse_vol` | textbook strategies (`sixty_forty`, `naive_risk_parity` included) |
 | `metrics.core` | 16 metrics (None when undefined) |
 | `gate.seal`, `gate.ledger`, `gate.holdout`, `gate.dsr_holm` | required validation gates |

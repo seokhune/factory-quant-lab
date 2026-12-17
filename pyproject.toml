@@ -19,6 +19,7 @@ dependencies = [
 [project.optional-dependencies]
 ccxt = ["ccxt>=4.0"]
 yfinance = ["yfinance>=0.2.40"]
+quantstats = ["quantstats>=0.0.62"]
 dev = ["pytest>=7.0"]
 
 [project.scripts]

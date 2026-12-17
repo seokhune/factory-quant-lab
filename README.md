@@ -99,9 +99,10 @@ The textbook crossover fails here, which is the point: the lab reports it honest
 | | |
 |---|---|
 | **Multi-asset** | crypto, ETFs, indices, FX and continuous futures in one universe; trading calendars, point-in-time FX and membership, weights-based portfolio engine |
+| **Data & execution** | Binance public archive (spot, USD-M perps, funding; checksum-verified) with a delisted-inclusive listing ledger, keyless FRED with a PIT warning, opt-in LEAN-style fees, slippage, limit/stop fills and funding ([docs](docs/data-and-execution.md)) |
 | **Integrity gates** | seal, hash-chained ledger, hidden holdout, causality probe, required-gates check; `qlab verify` in CI |
 | **Validation** | Deflated Sharpe with lab-wide effective trials, Holm across hypotheses, walk-forward, purged K-fold CV, PBO (CSCV) |
-| **Reports** | candles with trade markers, equity vs benchmark, drawdown, weights, monthly heatmap, seal hash, verdict; a lab-wide dashboard |
+| **Reports** | candles with trade markers, equity vs benchmark, drawdown, weights, monthly heatmap, seal hash, verdict; a lab-wide dashboard; optional QuantStats tear sheet |
 | **Paper trading** | forward-only simulation on public bars, simulated fills, hash-chained paper ledger, live-vs-backtest drift; no orders ever |
 | **Model routing** | per-droid model profiles (`budget` default, `balanced`, `quality`), `--brief` output capped at 1,400 characters |
 | **Plugins** | strategies, data sources, metrics, gates, reporters, engines, even the pipeline: one file + one line in `lab.yaml` |

@@ -176,6 +176,9 @@ class DefaultPipeline:
             raise ValueError("no data in the requested period")
         if uni.is_multi(spec) or spec.get("portfolio") is not None:
             return self._compute_portfolio(run, bars)
+        if spec.get("execution_model"):
+            raise ValueError("execution_model needs the portfolio engine: add a portfolio section "
+                             "or use a multi-asset universe")
         strat = ctx.lookup("strategy", spec["strategy"]["name"])(**(spec["strategy"].get("params") or {}))
         weights = integrity.causality_probe(strat, bars, max_gross=float(spec["risk"].get("max_gross", 1.0)))
         out = ctx.get("engine").run(bars, weights, spec["costs"])

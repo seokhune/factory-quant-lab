@@ -59,5 +59,7 @@ Cost notes: [automation.md](automation.md#tokens-and-cost).
 * `data/sample/BTCUSDT_1d.csv`: Binance spot BTC/USDT daily klines (public market data, no key).
 * `data/sample/{SPY,TLT,GLD,BTC-USD,EURUSD_X}_1d.csv.gz`: Yahoo Finance daily bars (adjusted) for the
   multi-asset example and tests. Provenance and terms: [data/README.md](../data/README.md).
-* Sources: `data.binance_public` (stdlib HTTPS), `data.ccxt` (`pip install -e .[ccxt]`),
-  `data.yfinance` (`pip install -e .[yfinance]`), `data.csv`. Check each provider's terms for your use.
+* Sources: `data.binance_public` (stdlib HTTPS), `data.binance_vision` (public archive, checksum-verified;
+  spot + USD-M perps + funding), `data.fred` (keyless, latest revised values), `data.ccxt`
+  (`pip install -e .[ccxt]`), `data.yfinance` (`pip install -e .[yfinance]`), `data.csv`. Check each
+  provider's terms for your use. See [data-and-execution.md](data-and-execution.md).
