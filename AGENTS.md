@@ -11,7 +11,7 @@ Pre-registered quant research lab. Agents draft and run commands; **Python enfor
 ## Rules
 1. **Confirm, then seal before results.** Sealing needs the `--confirm` token from `qlab show`, passed only after the user's explicit yes to that exact spec. Universe, period, costs, metrics, criteria and validation are SHA-256 sealed before any result. Sealed files are immutable; any change is a new id and a new attempt. [`integrity.seal`, gate `seal`]
 2. **One run per seal**, recorded in the hash-chained append-only `ledger/ledger.jsonl`. No reruns. [`check_run_allowed`, gate `ledger`]
-3. **Corrected verdict counts.** Deflated Sharpe with the lab-wide (effective) trial count, Holm across hypotheses. [`stats.py`, `summary.py`, gate `dsr_holm`]
+3. **Corrected verdict counts.** Deflated Sharpe with the lab-wide (effective) trial count, Holm across hypotheses. Every draft variant shown and every exploratory look is recorded in `ledger/attempts.jsonl` and raises N. [`stats.py`, `summary.py`, gate `dsr_holm`, `ledger.attempts`]
 4. **Holdout stays hidden** until its own seal (`--phase holdout`); do not read raw data past `lab.holdout_start`. [`load_bars_guarded`, gate `holdout`]
 5. **No lookahead or survivorship.** Weights at close t trade at open t+1; a causality probe rejects strategies whose past weights change; universes are point in time; costs are on by default. [`causality_probe`, `align.py`, `universe.py`, gate `universe_pit`]
 6. **Missing stays missing** (NaN/null, never 0); an uncomputable metric makes its criterion ERROR.

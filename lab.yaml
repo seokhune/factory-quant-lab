@@ -1,7 +1,8 @@
 # factory-quant-lab configuration. Everything is a plugin: remove, replace or add entries.
 # Integrity gates (seal, ledger, holdout, dsr_holm) are REQUIRED: if one is not mounted,
 # every run is recorded as ERROR. Multi-asset hypotheses also require universe_pit, and every
-# validation gate a hypothesis configures (walk_forward, purged_cv, pbo) becomes required for it. Core checks run after every step regardless of this file.
+# validation gate a hypothesis configures (walk_forward, purged_cv, pbo, placebo, reality_check,
+# originality, ...) becomes required for it. Core checks run after every step regardless of this file.
 lab:
   holdout_start: "2024-01-01"   # data on/after this date is refused until you seal the holdout phase
   holdout_end: null             # null = up to the latest bar
@@ -11,6 +12,7 @@ lab:
   max_missing_fraction: 0.01
   dsr_trials: grid              # raw | grid | effective - how N for the Deflated Sharpe is counted
   trial_cluster_rho: 0.5        # trials correlated above this count as one effective trial
+  attempts_count_variants: true # each distinct spec shown for a hypothesis id counts as an attempt (false = one per id)
   default_cost_models:          # per asset class (multi-asset universes); sealed into each hypothesis
     equity:    {fee_bps: 1,   slippage_bps: 2, borrow_bps_annual: 50,  funding_bps_annual: 0}
     etf:       {fee_bps: 1,   slippage_bps: 2, borrow_bps_annual: 50,  funding_bps_annual: 0}
@@ -34,7 +36,9 @@ plugins:
   - strategy.equal_weight
   - strategy.fixed_weights   # fixed_weights, sixty_forty
   - strategy.inverse_vol     # inverse_vol, naive_risk_parity
+  - strategy.base_rate       # base_rate_forecast: climatology probability forecast (metrics.proba demo)
   - metrics.core
+  - metrics.proba      # brier, brier_skill, ece, ece_mass for strategies with predict_proba
   - gate.seal
   - gate.ledger
   - gate.holdout
@@ -43,6 +47,9 @@ plugins:
   - gate.walk_forward   # required when a hypothesis configures validation.walk_forward
   - gate.purged_cv      # required when configured
   - gate.pbo            # required when configured
+  - gate.placebo        # placebo + reality_check (SPA/RC/StepM needs: pip install -e .[stats]); required when configured
+  - gate.originality    # duplicate (|corr| vs earlier results) + complexity cap; required when configured
+  - ledger.attempts     # records drafts shown / variants / exploratory looks; they raise the DSR trial count
   - pipeline.default
   - report.html
   - dashboard

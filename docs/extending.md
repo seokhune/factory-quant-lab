@@ -121,6 +121,8 @@ ledger after every run regardless.
 Subscribe with `ctx.on(event, handler)` (returns a disposer, tracked automatically):
 `plugin.mounted`, `plugin.unmounted`, `hypothesis.drafted`, `hypothesis.sealed`, `run.started`,
 `run.finished`, `gate.checked`, `verdict.decided`, `report.written`, `dashboard.written`.
+`hypothesis.shown` (declared by `ledger.attempts`; `qlab show` / `qlab new` emit it with the
+normalised spec) records shown draft variants as attempts.
 Declare your own with `ctx.declare_event("x.my_event", required=("key",))`.
 
 ```python
@@ -169,3 +171,10 @@ class MyCheck(Gate):
 def apply(ctx, config):
     ctx.register("gate", "my_check", MyCheck())
 ```
+
+A validation gate is configured by a hypothesis under `validation.<gate name>` (accepted only when
+a gate of that name is mounted) and then becomes required for it, like the built-in ones. Add
+`validate_spec(self, spec, ctx) -> list[str]` to refuse a bad configuration at seal time (see
+`qlab/plugins/gate_originality.py`). The default pipeline also hands gates `run.artifacts["weights"]`,
+`["evaluate_weights"]` (weights -> eval-window net returns) and `["benchmark_returns"]`
+(see `qlab/plugins/gate_placebo.py`).

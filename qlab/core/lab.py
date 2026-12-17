@@ -30,16 +30,20 @@ VALIDATION_GATES = ("walk_forward", "purged_cv", "pbo")
 
 def required_gates_for(spec: Optional[dict]) -> tuple:
     """Required gates for one sealed spec: the four core gates, plus ``universe_pit`` for every
-    multi-asset universe, plus every validation gate the hypothesis configured before sealing."""
+    multi-asset universe, plus every validation gate the hypothesis configured before sealing
+    (built-in or plugin: every key under ``validation`` except ``param_grid`` names a gate)."""
     req = list(REQUIRED_GATES)
     if not isinstance(spec, dict):
         return tuple(req)
     u = spec.get("universe")
     if isinstance(u, dict) and "assets" in u:
         req.append("universe_pit")
+    v = spec.get("validation") or {}
     for g in VALIDATION_GATES:
-        if g in (spec.get("validation") or {}):
+        if g in v:
             req.append(g)
+    # plugin validation gates (any other key under ``validation``) are required the same way
+    req.extend(sorted(g for g in v if g != "param_grid" and g not in VALIDATION_GATES))
     return tuple(req)
 
 

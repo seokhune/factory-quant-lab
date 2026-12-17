@@ -100,7 +100,7 @@ The textbook crossover fails here, which is the point: the lab reports it honest
 |---|---|
 | **Multi-asset** | crypto, ETFs, indices, FX and continuous futures in one universe; trading calendars, point-in-time FX and membership, weights-based portfolio engine |
 | **Integrity gates** | seal, hash-chained ledger, hidden holdout, causality probe, required-gates check; `qlab verify` in CI |
-| **Validation** | Deflated Sharpe with lab-wide effective trials, Holm across hypotheses, walk-forward, purged K-fold CV, PBO (CSCV) |
+| **Validation** | Deflated Sharpe with lab-wide effective trials (every shown draft variant counts) and its evaporation curve, Holm across hypotheses, walk-forward, purged K-fold CV, PBO (CSCV), circular-shift placebo, SPA / Reality Check / StepM, originality (duplicate + complexity cap) gates, Brier / ECE for probability forecasts |
 | **Reports** | candles with trade markers, equity vs benchmark, drawdown, weights, monthly heatmap, seal hash, verdict; a lab-wide dashboard |
 | **Paper trading** | forward-only simulation on public bars, simulated fills, hash-chained paper ledger, live-vs-backtest drift; no orders ever |
 | **Model routing** | per-droid model profiles (`budget` default, `balanced`, `quality`), `--brief` output capped at 1,400 characters |

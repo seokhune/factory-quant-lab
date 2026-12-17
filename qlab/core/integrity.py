@@ -178,6 +178,70 @@ def attempt_count(lab: Lab) -> int:
     return len(Ledger(lab.ledger_path).find("seal", phase="insample"))
 
 
+# Keys that decide a hypothesis' return stream; wording and pass criteria are left out, so
+# rewording a draft is not a new variant but changing a parameter, period or cost is.
+FINGERPRINT_KEYS = ("universe", "strategy", "period", "costs", "cost_models", "portfolio", "risk",
+                    "validation", "forecast")
+
+
+def attempt_fingerprint(spec: dict) -> str:
+    return sha256_hex(canonical_json({k: spec.get(k) for k in FINGERPRINT_KEYS if k in spec}))
+
+
+def attempts_ledger(lab: Lab) -> "Ledger":
+    """Hash-chained append-only ``ledger/attempts.jsonl`` (drafts shown, exploratory looks).
+
+    Kept apart from ``ledger.jsonl`` so showing a draft never touches the seal/run ledger; every
+    seal records this file's length and head hash, so truncating it is detected by verify_lab."""
+    return Ledger(Path(lab.ledger_path).parent / "attempts.jsonl")
+
+
+def lab_attempts(lab: Lab, count_variants: Optional[bool] = None) -> Dict[str, Any]:
+    """Lab-wide attempt count: sealed hypotheses plus the records of ``ledger/attempts.jsonl``.
+
+    ``attempt`` entries (appended by the ``ledger.attempts`` plugin) record drafts that were
+    created or shown and exploratory runs. Per hypothesis id the count is the number of distinct
+    spec fingerprints it was shown or sealed with (``lab.attempts_count_variants``, default true;
+    false = one per id), at least 1. Every exploratory record counts as one. ``unsealed`` is the
+    surplus over the sealed in-sample count and is added to the Deflated Sharpe N."""
+    if count_variants is None:
+        count_variants = bool(lab.settings.get("attempts_count_variants", True))
+    ents = Ledger(lab.ledger_path).entries()
+    sealed: Dict[str, Optional[str]] = {}
+    for e in ents:
+        if e["event"] == "seal" and e["phase"] == "insample":
+            try:
+                doc = json.loads(lab.sealed_path(e["hypothesis_id"], "insample").read_text(encoding="utf-8"))
+                sealed[e["hypothesis_id"]] = attempt_fingerprint(doc["spec"])
+            except Exception:
+                sealed[e["hypothesis_id"]] = None
+    variants: Dict[str, set] = {}
+    drafted, exploratory = set(), 0
+    att = attempts_ledger(lab)
+    att_problems = att.verify()
+    if att_problems:
+        raise IntegrityError("attempts ledger is broken: " + "; ".join(att_problems))
+    for e in att.entries():
+        if e["event"] != "attempt":
+            continue
+        p = e.get("payload") or {}
+        if p.get("kind") == "exploratory":
+            exploratory += 1
+        elif p.get("fingerprint"):
+            variants.setdefault(e["hypothesis_id"], set()).add(p["fingerprint"])
+        else:
+            drafted.add(e["hypothesis_id"])
+    per_id = {}
+    for hid in set(sealed) | set(variants) | drafted:
+        v = set(variants.get(hid, ()))
+        if sealed.get(hid):
+            v.add(sealed[hid])
+        per_id[hid] = max(len(v) if count_variants else 1, 1)
+    total = sum(per_id.values()) + exploratory
+    return {"total": total, "sealed": len(sealed), "unsealed": max(total - len(sealed), 0),
+            "exploratory": exploratory, "hypotheses": len(per_id), "per_hypothesis": per_id}
+
+
 # --------------------------------------------------------------------------
 # hypothesis spec
 # --------------------------------------------------------------------------
@@ -289,6 +353,8 @@ def _validate_validation(spec: dict, ctx) -> List[str]:
         return []
     errs = []
     unknown = set(v) - set(VALIDATION_GATES) - {"param_grid"}
+    if ctx is not None:  # a plugin gate registered under that name may be configured too
+        unknown -= set(ctx.registry("gate"))
     if unknown:
         errs.append(f"unknown validation keys: {sorted(unknown)}")
     grid = v.get("param_grid") or {}
@@ -302,9 +368,14 @@ def _validate_validation(spec: dict, ctx) -> List[str]:
     if "pbo" in v and _grid_size(grid) < 2:
         errs.append("validation.pbo needs a param_grid with at least 2 configurations")
     if ctx is not None:
+        gates = ctx.registry("gate")
         for g in VALIDATION_GATES:
-            if g in v and g not in ctx.registry("gate"):
+            if g in v and g not in gates:
                 errs.append(f"validation.{g} is configured but gate.{g} is not mounted in lab.yaml")
+        for g in sorted(k for k in v if k != "param_grid"):  # optional seal-time check of a gate
+            check = getattr(gates.get(g), "validate_spec", None)
+            if callable(check):
+                errs.extend(check(spec, ctx) or [])
     return errs
 
 
@@ -391,9 +462,15 @@ def seal(lab: Lab, ctx, hid: str, phase: str = "insample") -> dict:
     path.write_bytes(canonical_json(doc) + b"\n")
     _make_readonly(path)
     attempt_no = attempt_count(lab) + (1 if phase == "insample" else 0)
+    att = attempts_ledger(lab)
+    att_problems = att.verify()
+    if att_problems:
+        raise IntegrityError("attempts ledger is broken: " + "; ".join(att_problems))
+    att_n = len(att.entries())
     entry = ledger.append("seal", hid, phase, {"seal_hash": seal_hash, "file_sha256": file_sha256(path),
                                                "run_token": token, "attempt_no": attempt_no,
-                                               "parent_seal": parent})
+                                               "parent_seal": parent, "attempts_len": att_n,
+                                               "attempts_head": att.head()})
     return {"path": str(path), "seal_hash": seal_hash, "attempt_no": attempt_no,
             "ledger_hash": entry["hash"], "run_token": token}
 
@@ -680,6 +757,19 @@ def verify_lab(lab: Lab) -> Dict[str, Any]:
         for p in lab.results_dir.glob("*/*/result.json"):
             if (p.parent.parent.name, p.parent.name) not in run_keys:
                 problems.append(f"results/{p.parent.parent.name}/{p.parent.name} has no ledger run record")
+    att = attempts_ledger(lab)
+    att_problems = [f"attempts ledger: {p}" for p in att.verify()]
+    if not att_problems:
+        att_ents = att.entries()
+        for e in seals:  # each seal anchors the attempts ledger as it was at seal time
+            n = e["payload"].get("attempts_len")
+            if n is None:
+                continue
+            head = att_ents[n - 1]["hash"] if 0 < n <= len(att_ents) else GENESIS
+            if n > len(att_ents) or head != e["payload"].get("attempts_head"):
+                att_problems.append(f"attempts ledger: truncated or rewritten since the seal of "
+                                    f"{(e['hypothesis_id'], e['phase'])}")
+    problems.extend(att_problems)
     from . import paper as _paper
     paper_problems = _paper.verify_paper(lab)
     problems.extend(paper_problems)

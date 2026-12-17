@@ -1,6 +1,6 @@
 # Third-party software and data
 
-Only permissive licenses (MIT / BSD / Apache-2.0) are used. No GPL, AGPL or Commons Clause
+Only permissive licenses (MIT / BSD / Apache-2.0 / NCSA) are used. No GPL, AGPL or Commons Clause
 components are included or required. Licenses were checked against PyPI metadata, the npm
 registry and each project's LICENSE file on 2026-12-17.
 
@@ -18,6 +18,8 @@ registry and each project's LICENSE file on 2026-12-17.
 |---|---|---|---|---|
 | ccxt | `[ccxt]` | 4.5.97 | MIT | https://pypi.org/project/ccxt/ , https://github.com/ccxt/ccxt/blob/master/LICENSE.txt |
 | yfinance | `[yfinance]` | 1.8.0 | Apache-2.0 | https://pypi.org/project/yfinance/ , https://github.com/ranaroussi/yfinance/blob/main/LICENSE.txt |
+| arch | `[stats]`, `[dev]` | 9.0.0 | NCSA (University of Illinois/NCSA Open Source License) | https://pypi.org/project/arch/ , https://github.com/bashtage/arch/blob/main/LICENSE.md |
+| scikit-learn | `[stats]`, `[dev]` | 1.10.0 | BSD-3-Clause | https://pypi.org/project/scikit-learn/ , https://github.com/scikit-learn/scikit-learn/blob/main/COPYING |
 | pytest | `[dev]` | 9.2.0 | MIT | https://pypi.org/project/pytest/ |
 
 ## Vendored

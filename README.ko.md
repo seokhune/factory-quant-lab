@@ -99,7 +99,7 @@ droid › Report: reports/btc-sma-50-200/report.html  Dashboard: reports/index.h
 |---|---|
 | **다중 자산** | 코인·ETF·지수·FX·연속선물을 한 유니버스에; 거래 캘린더, 시점 기준(PIT) 환율과 편입 이력, 비중 기반 포트폴리오 엔진 |
 | **무결성 게이트** | 봉인, 해시 체인 원장, 숨겨진 홀드아웃, 인과성 검사, 필수 게이트 확인; CI에서 `qlab verify` |
-| **검증** | 연구소 전체 유효 시행 횟수 기반 Deflated Sharpe, 가설 간 Holm, walk-forward, 퍼지드 K-fold CV, PBO(CSCV) |
+| **검증** | 연구소 전체 유효 시행 횟수(보여준 초안 변형까지 포함) 기반 Deflated Sharpe와 증발 곡선, 가설 간 Holm, walk-forward, 퍼지드 K-fold CV, PBO(CSCV), 순환 이동 플라시보, SPA / Reality Check / StepM, 독창성(중복 + 복잡도 상한) 게이트, 확률 예측용 Brier / ECE |
 | **리포트** | 캔들 + 매매 마커, 벤치마크 대비 자산곡선, 낙폭, 비중, 월별 히트맵, 봉인 해시, 판정; 연구소 대시보드 |
 | **모의투자** | 공개 시세로 전진 전용 시뮬레이션, 가상 체결, 해시 체인 페이퍼 원장, 백테스트 대비 괴리; 주문은 절대 없음 |
 | **모델 라우팅** | 드로이드별 모델 프로필(`budget` 기본, `balanced`, `quality`), 최대 1,400자 `--brief` 출력 |

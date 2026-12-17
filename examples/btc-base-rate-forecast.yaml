@@ -1,0 +1,22 @@
+# EXAMPLE ONLY - scores a climatological (base-rate) probability forecast of an up day.
+# Demonstrates the probability-forecast metrics (metrics.proba). Not investment advice.
+id: btc-base-rate-forecast
+title: BTC daily up-move base rate as a probability forecast (textbook example)
+statement: >-
+  The expanding historical share of up days is a calibrated probability forecast of the next
+  day's direction (expected calibration error at most 0.05) in-sample.
+universe:
+  source: csv
+  symbols: [BTCUSDT]
+  timeframe: 1d
+  options: {path: "data/sample/{symbol}_{timeframe}.csv"}
+strategy:
+  name: base_rate_forecast
+  params: {min_obs: 20}
+forecast: {horizon: 1, n_bins: 10, reference: 0.5}
+period: {start: "2018-01-01", end: "2023-12-31"}
+costs: {fee_bps: 10, slippage_bps: 5}
+metrics: [total_return, sharpe, max_drawdown, brier, brier_skill, ece, ece_mass]
+pass_criteria:
+  - {metric: ece, op: "<=", value: 0.05}
+  - {metric: brier, op: "<=", value: 0.25}

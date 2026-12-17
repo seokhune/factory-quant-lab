@@ -191,3 +191,19 @@ def pbo_cscv(returns, n_blocks: int = 16, max_combinations: int = 20000, seed: i
     return {"pbo": float((lg <= 0).mean()), "n_configs": N, "n_splits": len(lg),
             "logit_median": float(np.median(lg)),
             "is_oos_sharpe_pairs": degr[:2000], "logits": [float(x) for x in lg[:2000]]}
+
+
+def dsr_evaporation(sr: Optional[float], n_obs: int, skew: Optional[float], kurt: Optional[float],
+                    trial_srs: Sequence[Optional[float]] = (), n_now: int = 1,
+                    n_points: int = 12) -> List[Dict[str, Optional[float]]]:
+    """Deflated Sharpe of one result as a function of the number of trials N ("evaporation curve").
+
+    N runs on a roughly geometric grid from 1 to max(4 * n_now, 10), always including n_now,
+    so a reader sees how much of the evidence is left after the attempts the lab has made and
+    how fast it vanishes with more."""
+    hi = max(4 * int(n_now or 1), 10)
+    grid = {1, int(n_now or 1), hi}
+    for k in range(n_points):
+        grid.add(int(round(hi ** (k / max(n_points - 1, 1)))))
+    return [{"n_trials": n, "dsr": deflated_sharpe(sr, n_obs, skew, kurt, n, trial_srs)["dsr"]}
+            for n in sorted(x for x in grid if x >= 1)]

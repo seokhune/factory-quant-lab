@@ -79,6 +79,12 @@ def lab_summary(lab: Lab) -> Dict[str, Any]:
     alpha = float(lab.settings.get("alpha", 0.05))
     thr = float(lab.settings.get("dsr_threshold", 0.95))
     n_attempts = check["attempts"]
+    att_broken = False
+    try:  # drafts shown, variants and exploratory runs recorded in the ledger count as attempts too
+        lab_att = integrity.lab_attempts(lab)
+    except Exception:  # trial count unknown: nothing can be a corrected PASS (see below)
+        lab_att, att_broken = {"total": n_attempts, "unsealed": 0}, True
+    extra = int(lab_att.get("unsealed") or 0)
     insample_runs = [e for e in ents if e["event"] == "run" and e["phase"] == "insample"]
     trial_srs = [e["payload"]["stats"].get("sr_per_period") for e in insample_runs]
     rows: Dict[str, dict] = {}
@@ -125,10 +131,13 @@ def lab_summary(lab: Lab) -> Dict[str, Any]:
                 n_now = max(lab_eff or 1, 1)
             else:
                 n_now = max(n_attempts - 1 + int(m.get("grid_trials_eff") or 1), n_attempts)
+            n_now += extra
             r["n_trials_now"] = n_now
             d = stats.deflated_sharpe(m.get("sr_per_period"), m.get("n_obs") or 0, m.get("skew"),
                                       m.get("kurtosis"), n_now, trial_srs)
             r["dsr_now"] = d["dsr"]
+            r["evaporation"] = stats.dsr_evaporation(m.get("sr_per_period"), m.get("n_obs") or 0, m.get("skew"),
+                                                     m.get("kurtosis"), trial_srs, n_now)
             p = stats.psr(m.get("sr_per_period"), 0.0, m.get("n_obs") or 0, m.get("skew"), m.get("kurtosis"))
             pvals[hid] = None if p is None else 1.0 - p
     h = stats.holm(pvals, alpha)
@@ -147,7 +156,8 @@ def lab_summary(lab: Lab) -> Dict[str, Any]:
         elif r["dsr_now"] < thr:
             row["corrected"] = FAIL
         else:
-            row["corrected"] = PASS
-    return {"check": check, "attempts": n_attempts, "alpha": alpha, "dsr_threshold": thr,
+            row["corrected"] = ERROR if att_broken else PASS
+    return {"check": check, "attempts": max(int(lab_att.get("total") or 0), n_attempts),
+            "sealed_attempts": n_attempts, "unsealed_attempts": extra, "alpha": alpha, "dsr_threshold": thr,
             "dsr_trials": mode, "effective_trials": lab_eff,
             "hypotheses": list(rows.values())}

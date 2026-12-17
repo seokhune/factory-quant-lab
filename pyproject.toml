@@ -19,7 +19,8 @@ dependencies = [
 [project.optional-dependencies]
 ccxt = ["ccxt>=4.0"]
 yfinance = ["yfinance>=0.2.40"]
-dev = ["pytest>=7.0"]
+stats = ["arch>=6.0", "scikit-learn>=1.2"]   # SPA / Reality Check / StepM (arch, NCSA); Brier (sklearn, BSD)
+dev = ["pytest>=7.0", "arch>=6.0", "scikit-learn>=1.2"]
 
 [project.scripts]
 qlab = "qlab.cli:main"

@@ -11,6 +11,7 @@ import webbrowser
 from pathlib import Path
 
 from qlab.core import integrity, summary
+from qlab.core.context import UnknownEvent
 from qlab.core.lab import REQUIRED_GATES, Lab, LabError, find_root, required_gates_for
 from qlab.core.loader import build_context, entry_points
 
@@ -79,7 +80,7 @@ def _open(path: str, shown: str = None) -> str:
 CONFIRM_LEN = 10
 
 
-def draft_token(lab, ctx, hid: str):
+def draft_token(lab, ctx, hid: str, shown: bool = False):
     """(normalised spec, token). The token is the first CONFIRM_LEN hex chars of the SHA-256 the
     in-sample seal will have, so it changes whenever the draft (or a lab default it uses) changes."""
     spec = integrity.read_draft(lab, hid)
@@ -87,6 +88,11 @@ def draft_token(lab, ctx, hid: str):
     if errs:
         raise integrity.SealError("hypothesis is not valid:\n  - " + "\n  - ".join(errs))
     spec = integrity.normalise_spec(lab, spec)
+    if shown:  # ledger.attempts records every variant shown to the user as an attempt (if mounted)
+        try:
+            ctx.emit("hypothesis.shown", hypothesis_id=hid, spec=spec)
+        except UnknownEvent:
+            pass
     return spec, integrity.sha256_hex(integrity.canonical_json(spec))[:CONFIRM_LEN]
 
 
@@ -152,7 +158,7 @@ def spec_lines(lab, spec, token):
 
 def cmd_show(args):
     lab, ctx = _ctx(args)
-    spec, token = draft_token(lab, ctx, args.id)
+    spec, token = draft_token(lab, ctx, args.id, shown=True)
     emit(spec_lines(lab, spec, token), args.brief)
     return EXIT_OK
 
@@ -181,7 +187,7 @@ def cmd_new(args):
     path = ctx.get("pipeline").draft(args.id, args.title or "", args.statement or "", overrides, args.force)
     print(f"Draft written: {_rel(lab, path)}")
     try:
-        spec, token = draft_token(lab, ctx, args.id)
+        spec, token = draft_token(lab, ctx, args.id, shown=True)
         emit(spec_lines(lab, spec, token), True)
     except integrity.SealError as exc:  # e.g. TODO statement: fix the draft, then `qlab show`
         print(f"Draft not ready to seal yet: {exc}")
@@ -293,8 +299,10 @@ def _audit(lab):
         rows.append({"id": h["id"], "attempt_no": h["attempt_no"], "raw_insample": ins.get("raw"),
                      "dsr_now": ins.get("dsr_now"), "holm": ins.get("holm"),
                      "corrected": h.get("corrected"), "holdout": (h.get("holdout") or {}).get("raw"),
-                     "seal_hash": h["seal_hash"]})
+                     "seal_hash": h["seal_hash"], "n_trials_now": ins.get("n_trials_now"),
+                     "evaporation": ins.get("evaporation")})
     report = {"integrity_ok": chk["ok"], "problems": chk["problems"], "attempts": s["attempts"],
+              "sealed_attempts": s.get("sealed_attempts"), "unsealed_attempts": s.get("unsealed_attempts"),
               "alpha": s["alpha"], "dsr_threshold": s["dsr_threshold"], "ledger_head": chk["ledger_head"],
               "hypotheses": rows}
     out = lab.reports_dir / "audit.json"
@@ -316,7 +324,11 @@ def _audit_lines(rep, brief, only=None):
              + ("" if brief else f"  ledger head={rep['ledger_head'][:16]}")]
     lines += [f"  problem: {p}" for p in rep["problems"]]
     rows = [r for r in rep["hypotheses"] if only is None or r["id"] == only]
-    lines += [_audit_row(r) for r in rows]
+    for r in rows:
+        lines.append(_audit_row(r))
+        if not brief and r.get("evaporation"):
+            lines.append("    DSR vs N trials: " + " ".join(
+                f"{p['n_trials']}:{'null' if p['dsr'] is None else format(p['dsr'], '.2f')}" for p in r["evaporation"]))
     if brief and only is not None and len(rep["hypotheses"]) > len(rows):
         lines.append(f"  ({len(rep['hypotheses']) - len(rows)} other hypotheses: python -m qlab audit --brief)")
     return lines

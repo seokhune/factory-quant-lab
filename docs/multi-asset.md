@@ -78,7 +78,14 @@ Configured under `validation` before sealing; each configured gate becomes requi
 | `walk_forward` | best training config of `param_grid` scored on the next window; stitched OOS Sharpe and share of positive folds | n_splits, mode, min_train_bars, train_bars, min_oos_sharpe, min_positive_folds |
 | `purged_cv` | K contiguous folds, training rows whose label window overlaps the test fold are purged, plus an embargo after it | k, label_horizon, embargo_bars, min_mean_sharpe |
 | `pbo` | Probability of Backtest Overfitting by CSCV (Bailey, Borwein, López de Prado, Zhu 2017) | n_blocks, max_pbo |
+| `placebo` | circular-shift placebo: eval-window weights rotated by random offsets (near-zero offsets excluded), engine re-run with costs; p = (1 + #placebo ≥ observed) / (1 + n). Tests timing skill (constant weights get p = 1) | n, seed, metric (sharpe\|mean), min_shift, min_block, max_p |
+| `reality_check` | Hansen SPA (consistent p), White Reality Check (upper p) and Romano-Wolf StepM over the sealed config + `param_grid` vs a zero or buy-and-hold benchmark; stationary bootstrap, `optimal_block_length`. Needs `pip install -e .[stats]` (arch, NCSA), else ERROR | tests, benchmark (zero\|asset), max_p, reps, seed, block_size |
+| `originality` | complexity cap (strategy params + `n_rules` ≤ `max_params`, refused at seal) and duplicate check: max \|corr\| of in-sample returns vs every earlier sealed hypothesis' in-sample results ≥ `max_corr` is FAIL (holdout results are never read) | max_params (required), max_corr (0.9), min_overlap (60) |
 | `universe_pit` | survivorship / membership (automatic for multi-asset) | - |
+
+Any plugin gate can be configured this way: a key under `validation` is accepted only when a gate
+of that name is mounted, and it then becomes required for the hypothesis. A gate may also expose
+`validate_spec(spec, ctx) -> [errors]` to refuse a bad configuration at seal time.
 
 **Effective number of trials** (`lab.dsr_trials`): `raw` = sealed attempts (v1); `grid`
 (default) = attempts − 1 + correlation-clustered count of this hypothesis' grid (never fewer than
@@ -86,6 +93,27 @@ the raw attempts); `effective` = clustered count over the stored returns of ever
 (attempts without stored returns count as independent). Clustering is average linkage, merging
 while mean pairwise correlation ≥ `lab.trial_cluster_rho` (0.5). The result is the N of the
 Deflated Sharpe Ratio; `n_trials_raw` is always reported next to it.
+
+**Attempts that never got sealed count too.** The `ledger.attempts` plugin appends to the
+hash-chained `ledger/attempts.jsonl` whenever a draft is created or shown (`qlab new` / `qlab show`;
+one record per distinct spec fingerprint, so every parameter variant put in front of the user is on
+record, while rewording the title or statement is not) and for exploratory looks
+(`ledger_attempts.record_exploratory(lab, label)`). Every record beyond the sealed attempts adds one
+independent trial to N in every mode, so N is never below the mode's own count
+(`lab.attempts_count_variants: false` counts one per hypothesis id). Each seal anchors the
+attempts ledger's length and head hash, so `qlab verify` detects truncation or edits. The dsr_holm
+gate data, `qlab audit` (non-brief and `audit.json`) and the HTML report show the **evaporation
+curve**: the result's DSR as a function of N.
+
+## Probability forecasts (`metrics.proba`)
+
+A strategy that also implements `predict_proba(bars)` (probability, known at the close of bar t,
+that `close[t + horizon] > close[t]`) can be judged with `brier`, `brier_skill` (vs climatology or a
+sealed constant `forecast.reference`), `ece` (equal-width bins) and `ece_mass` (equal-mass bins) in
+`metrics` and `pass_criteria`. Optional sealed block: `forecast: {horizon: 1, n_bins: 10,
+reference: null}`. Forecasts pass the same truncation (lookahead) probe as weights; without a
+forecast these metrics are null and their criteria ERROR. A reliability table is stored as
+`reliability.csv`. Example: `examples/btc-base-rate-forecast.yaml` (climatological base rate).
 
 ## Reports
 

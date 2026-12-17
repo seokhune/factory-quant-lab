@@ -152,7 +152,7 @@ class DefaultPipeline:
             return self.ctx.get("portfolio_engine").run(bars, weights, spec)
         return self.ctx.get("engine").run(bars, weights, spec["costs"])
 
-    def _prepare_validation(self, run, bars, start, end):
+    def _prepare_validation(self, run, bars, start, end, weights=None):
         spec, ctx = run.spec, self.ctx
         cls = ctx.lookup("strategy", spec["strategy"]["name"])
         cache = {}
@@ -166,8 +166,25 @@ class DefaultPipeline:
                 cache[key] = self._engine_run(spec, bars, w)["returns"].loc[start:end]
             return cache[key]
 
+        def evaluate_weights(w):
+            """Eval-window net returns of an arbitrary weight frame (placebo / permutation tests)."""
+            return self._engine_run(spec, bars, w)["returns"].loc[start:end]
+
         run.artifacts.update({"bars": bars, "evaluate": evaluate, "param_grid": self._grid(spec),
-                              "periods_per_year": bars.periods_per_year})
+                              "periods_per_year": bars.periods_per_year, "weights": weights,
+                              "evaluate_weights": evaluate_weights, "eval_window": (start, end)})
+
+    def _forecast_ctx(self, run, strat, bars, start, end):
+        """Probability forecasts of a strategy that implements ``predict_proba`` (metrics.proba)."""
+        if not callable(getattr(strat, "predict_proba", None)):
+            return {}
+        from qlab.plugins import metrics_proba
+        fspec = dict(run.spec.get("forecast") or {})
+        p, y = metrics_proba.build_forecast(strat, bars, fspec, start, end)
+        table = metrics_proba.reliability_table(p, y, int(fspec.get("n_bins", 10)), "width")
+        if table is not None:
+            run.artifacts.setdefault("extra_files", {})["reliability"] = table
+        return {"forecast": p, "outcome": y, "forecast_spec": fspec}
 
     def _compute(self, run: Run):
         lab, ctx, spec = self.lab, self.ctx, run.spec
@@ -190,6 +207,7 @@ class DefaultPipeline:
             raise ValueError("evaluation window is empty")
         mctx = {"periods_per_year": bars.periods_per_year, "positions": pos, "trades": tr,
                 "turnover": out["turnover"].loc[start:end]}
+        mctx.update(self._forecast_ctx(run, strat, bars, start, end))
         from qlab.plugins.metrics_core import ALWAYS
         names = list(dict.fromkeys(list(spec["metrics"]) + list(ALWAYS)))
         for name in names:
@@ -214,8 +232,9 @@ class DefaultPipeline:
             "benchmark_equity": bench,
         })
         series.index.name = "time"
-        self._prepare_validation(run, bars, start, end)
+        self._prepare_validation(run, bars, start, end, weights)
         run.artifacts["returns_frame"] = r.to_frame("return")
+        run.artifacts["benchmark_returns"] = bench_ret
         return series, tr
 
     def _compute_portfolio(self, run: Run, bars):
@@ -239,6 +258,7 @@ class DefaultPipeline:
         turnover = out["turnover"].loc[start:end]
         mctx = {"periods_per_year": bars.periods_per_year, "positions": pos, "trades": tr,
                 "turnover": turnover}
+        mctx.update(self._forecast_ctx(run, strat, bars, start, end))
         from qlab.plugins.metrics_core import ALWAYS
         for name in list(dict.fromkeys(list(spec["metrics"]) + list(ALWAYS))):
             run.metrics[name] = ctx.lookup("metric", name)(r, mctx)
@@ -276,13 +296,14 @@ class DefaultPipeline:
             f = frame.copy()
             f.index.name = "time"
             extra[name] = f
-        run.artifacts["extra_files"] = extra
+        run.artifacts.setdefault("extra_files", {}).update(extra)
         classes = {s: (bars.assets[s].asset_class if s in bars.assets else "equity") for s in bars.symbols}
         run.artifacts["assets_meta"] = [bars.assets[s].to_dict() if s in bars.assets else
                                         {"symbol": s, "asset_class": "equity"} for s in bars.symbols]
         run.artifacts["attribution"] = self._attribution(out, r.index, classes, bars.periods_per_year)
-        self._prepare_validation(run, bars, start, end)
+        self._prepare_validation(run, bars, start, end, weights)
         run.artifacts["returns_frame"] = r.to_frame("return")
+        run.artifacts["benchmark_returns"] = bench_ret
         return series, tr
 
     @staticmethod

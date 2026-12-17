@@ -11,6 +11,10 @@ The number of trials N fed to the DSR follows ``lab.dsr_trials``:
                 returns (each counted as independent, conservative).
 
 Clustering: average linkage, merge while mean pairwise correlation >= ``lab.trial_cluster_rho``.
+Whatever the mode, every attempt the ledger recorded beyond the sealed ones (drafts that were
+shown, parameter variants of a draft, exploratory runs: ``integrity.lab_attempts``) is added to
+N as one independent trial, so N is never below the mode's count. The gate data carries the
+"evaporation curve" (DSR as a function of N).
 The dashboard recomputes DSR with the current lab state and applies Holm across hypotheses.
 """
 from qlab.core import integrity, stats, summary
@@ -52,7 +56,14 @@ class DsrGate(Gate):
                 m["trial_clusters"] = eff["n_eff"]
             else:
                 n_trials = max(raw - 1 + grid_eff, raw)
-            m["n_trials_raw"] = raw - 1 + m["grid_trials_raw"]
+            # attempts the ledger recorded beyond the sealed ones (drafts shown, variants,
+            # exploratory runs; see integrity.lab_attempts) each count as one more trial
+            la = integrity.lab_attempts(lab)
+            extra = int(la["unsealed"])
+            n_trials += extra
+            m["n_trials_raw"] = raw - 1 + m["grid_trials_raw"] + extra
+            m["n_attempts_ledger"] = la["total"]
+            m["n_attempts_unsealed"] = extra
         else:  # a holdout is one confirmatory test of an already-chosen hypothesis
             n_trials, trial_srs = 1, []
             m["n_trials_raw"] = 1
@@ -63,6 +74,8 @@ class DsrGate(Gate):
         m["psr"] = stats.psr(m.get("sr_per_period"), 0.0, m.get("n_obs") or 0, m.get("skew"), m.get("kurtosis"))
         thr = float(lab.settings.get("dsr_threshold", 0.95))
         d["mode"] = mode
+        d["evaporation"] = stats.dsr_evaporation(m.get("sr_per_period"), m.get("n_obs") or 0, m.get("skew"),
+                                                 m.get("kurtosis"), trial_srs, n_trials)
         if d["dsr"] is None:
             return GateResult(self.name, ERROR, "DSR undefined (too few observations or zero variance)", d)
         status = PASS if d["dsr"] >= thr else FAIL
