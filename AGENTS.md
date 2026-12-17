@@ -17,9 +17,11 @@ Pre-registered quant research lab. Agents draft and run commands; **Python enfor
 6. **Missing stays missing** (NaN/null, never 0); an uncomputable metric makes its criterion ERROR.
 7. **ERROR > FAIL > PASS, decided by Python.** Never restate a FAIL/ERROR as success or compute a verdict yourself.
 8. **Required gates** (`seal`, `ledger`, `holdout`, `dsr_holm`, plus `universe_pit` and any configured validation gate) must be mounted or the run is ERROR. [`required_gates_for`, `post_run_verify`]
-9. **Hands off lab state.** Never edit `sealed/`, `ledger/`, `results/`, `paper/` (a hook blocks it; `qlab verify` detects it). Tampering is reported, never repaired.
+9. **Hands off lab state.** Never edit `sealed/`, `ledger/`, `results/`, `paper/`, `autopilot/`, `hypotheses/queue/` (a hook blocks it; `qlab verify` detects it). Tampering is reported, never repaired.
 10. **Paper is a simulation.** Corrected PASS only (or an explicit `--exploratory` label), locked to the seal, forward-only, hash-chained `paper/ledger.jsonl`. [`core/paper.py`]
 11. **Honest reporting.** Backtests are hypothetical, not proof of performance, not investment advice; paper results are not live performance.
+
+12. **Unattended:** seal only via `qlab autopilot seal` (sealed policy); read `qlab autopilot memory --brief` before drafting. docs/automation-unattended.md
 
 ## Never
 - add live-trading, broker, exchange-account or order code, or ask for keys

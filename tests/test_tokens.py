@@ -46,7 +46,8 @@ def test_profiles_route_by_job_weight(droid_lab):
     assert cfg["profile"] == "budget"
     tiers = cfg["tiers"]
     budget, balanced, quality = (models.resolve(cfg, p) for p in ("budget", "balanced", "quality"))
-    assert {t["model"] for t in budget.values()} == {tiers["cheap"]["model"]}
+    # every droid on the cheap tier, except the red team, pinned to another vendor's cheap model
+    assert {t["model"] for d, t in budget.items() if d != "redteam"} == {tiers["cheap"]["model"]}
     for plan in (budget, balanced, quality):
         for d in CHEAP_DROIDS:
             assert plan[d]["model"] == tiers["cheap"]["model"]

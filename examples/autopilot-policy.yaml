@@ -1,0 +1,31 @@
+# EXAMPLE autopilot policy - textbook baselines only, not a recommendation, not investment advice.
+#
+# The autopilot may seal a hypothesis WITHOUT asking you only if its draft is exactly an instance of
+# one template below: one of its universes, its period, costs, metrics, pass criteria and validation,
+# one of its strategies with at most max_params parameters. Anything else is REFUSED.
+#
+# Use: copy to autopilot/policy.yaml, edit it yourself (agents cannot: the hook blocks autopilot/),
+# check it with `python -m qlab autopilot policy show`, then seal it yourself in a terminal:
+# `python -m qlab autopilot policy seal` (asks you to type its token; refused for scheduled/agent runs).
+# Changing this file or lab.yaml afterwards stops the autopilot until you seal again.
+version: 1
+templates:
+  textbook-btc-daily:
+    family: textbook-baselines         # recorded with every auto seal
+    max_attempts: 20                   # optional: auto seals allowed for this template, ever
+    universes:
+      btc-daily:
+        source: csv
+        symbols: [BTCUSDT]
+        timeframe: 1d
+        options: {path: "data/sample/{symbol}_{timeframe}.csv"}
+    period: {start: "2018-01-01", end: "2023-12-31"}   # must end before lab.holdout_start
+    costs: {fee_bps: 10, slippage_bps: 5}               # per side, per unit of turnover
+    metrics: [total_return, cagr, sharpe, sortino, max_drawdown, volatility, n_trades, exposure]
+    pass_criteria:
+      - {metric: sharpe, op: ">=", value: 0.5}
+      - {metric: max_drawdown, op: ">=", value: -0.6}
+      - {metric: n_trades, op: ">=", value: 3}
+    validation: null                   # or e.g. {walk_forward: {...}} copied verbatim into every draft
+    strategies: [sma_cross, buy_and_hold]
+    max_params: 2

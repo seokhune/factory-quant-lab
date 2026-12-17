@@ -103,6 +103,7 @@ droid › Report: reports/btc-sma-50-200/report.html  Dashboard: reports/index.h
 | **검증** | 연구소 전체 유효 시행 횟수(보여준 초안 변형까지 포함) 기반 Deflated Sharpe와 증발 곡선, 가설 간 Holm, walk-forward, 퍼지드 K-fold CV, PBO(CSCV), 순환 이동 플라시보, SPA / Reality Check / StepM, 독창성(중복 + 복잡도 상한) 게이트, 확률 예측용 Brier / ECE |
 | **리포트** | 캔들 + 매매 마커, 벤치마크 대비 자산곡선, 낙폭, 비중, 월별 히트맵, 봉인 해시, 판정; 연구소 대시보드; 선택형 QuantStats 티어시트 |
 | **모의투자** | 공개 시세로 전진 전용 시뮬레이션, 가상 체결, 해시 체인 페이퍼 원장, 백테스트 대비 괴리; 주문은 절대 없음 |
+| **무인 오토파일럿** | 가설 큐, 실패 메모리, 일일 시도 예산, 사람이 봉인한 정책 안에서만 자동 봉인, 다른 벤더 모델의 읽기 전용 레드팀(HOLD 시 모의투자 차단), 안전 정지; Factory 예약 Automation으로 실행 ([문서](docs/automation-unattended.md)) |
 | **모델 라우팅** | 드로이드별 모델 프로필(`budget` 기본, `balanced`, `quality`), 최대 1,400자 `--brief` 출력 |
 | **플러그인** | 전략·데이터 소스·지표·게이트·리포터·엔진, 파이프라인까지: 파일 하나 + `lab.yaml` 한 줄 |
 
@@ -135,6 +136,7 @@ droid › Report: reports/btc-sma-50-200/report.html  Dashboard: reports/index.h
 * [아키텍처](docs/architecture.md) · [확장(플러그인)](docs/extending.md)
 * [다중 자산과 검증 게이트](docs/multi-asset.md)
 * [자동화, 클라우드 Environment, 토큰과 비용](docs/automation.md)
+* [무인 연구 (오토파일럿)](docs/automation-unattended.md)
 * [하드닝](docs/hardening.md) · [에이전트 규칙(AGENTS.md)](AGENTS.md) · [데이터 출처](data/README.md)
 
 </details>
