@@ -16,7 +16,7 @@ public data, run through integrity and overfitting gates, and written up as an i
 report. Python enforces every rule and decides every verdict; the model only drafts and runs
 commands. Ideas that pass can be forward-tested in a paper-trading simulation. No API keys, no broker.
 
-![Report: verdict, seal hash, equity and drawdown](docs/images/report.png)
+![Demo: seal, verdict report, dashboard, paper trading](docs/images/demo.gif)
 
 ```mermaid
 flowchart LR
