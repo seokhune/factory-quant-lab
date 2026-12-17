@@ -27,5 +27,5 @@ templates:
       - {metric: max_drawdown, op: ">=", value: -0.6}
       - {metric: n_trades, op: ">=", value: 3}
     validation: null                   # or e.g. {walk_forward: {...}} copied verbatim into every draft
-    strategies: [sma_cross, buy_and_hold]
+    strategies: [sma_cross]            # buy_and_hold trades once, so n_trades >= 3 would always fail
     max_params: 2

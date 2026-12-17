@@ -108,7 +108,7 @@ What the Factory docs say (checked on docs.factory.com, December 2026):
 [Custom Automations](https://docs.factory.com/automations/custom) can be scheduled with plain words
 or a five-field cron in UTC, run on a Ready **Environment**, and each Environment-backed run starts
 on a fresh computer that does not reuse the previous run's working directory
-([Run Droids on an Environment](https://docs.factory.com/docs/environments/run-droids)). That is why
+([Run Droids on an Environment](https://docs.factory.com/docs/environments/run-droids)). In a 2026-12 trial a cloud session still saw an older `main`, and custom droids added later were not offered as subagents, so the skill always rebuilds `lab-state` from `origin/main` and stops if `redteam` is missing. That is why
 all state lives in git on `lab-state`. The automation's prompt can choose a model and reasoning
 level. Factory pauses an automation after five scheduled runs in a row fail. Project skills in
 `.factory/skills/` are invoked as `/name` ([Skills](https://docs.factory.com/harness/skills)); the
