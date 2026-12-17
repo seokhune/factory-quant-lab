@@ -1,0 +1,12 @@
+id: bh-btc-daily-trial
+idea: Holding BTCUSDT buy and hold over 2018-2023 is a textbook baseline after costs.
+title: BTC daily buy and hold (textbook baseline)
+priority: 5
+status: queued
+added_at: '2026-12-17T13:58:47Z'
+template: textbook-btc-daily
+universe: btc-daily
+strategy:
+  name: buy_and_hold
+  params: {}
+fingerprint: b02dcb5bb64446cb

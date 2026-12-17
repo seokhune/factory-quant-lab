@@ -1,0 +1,39 @@
+costs:
+  fee_bps: 10
+  slippage_bps: 5
+id: autopilot-trial-bh
+metrics:
+- total_return
+- cagr
+- sharpe
+- sortino
+- max_drawdown
+- volatility
+- n_trades
+- exposure
+pass_criteria:
+- metric: sharpe
+  op: '>='
+  value: 0.5
+- metric: max_drawdown
+  op: '>='
+  value: -0.6
+- metric: n_trades
+  op: '>='
+  value: 3
+period:
+  end: '2023-12-31'
+  start: '2018-01-01'
+statement: Holding BTC/USDT buy and hold over 2018-2023 is a textbook baseline after
+  costs.
+strategy:
+  name: buy_and_hold
+  params: {}
+title: BTC daily buy and hold (textbook baseline)
+universe:
+  source: csv
+  symbols:
+  - BTCUSDT
+  timeframe: 1d
+  options:
+    path: data/sample/{symbol}_{timeframe}.csv
