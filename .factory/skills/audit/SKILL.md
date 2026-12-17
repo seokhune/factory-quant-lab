@@ -5,6 +5,6 @@ description: Verify lab integrity and recompute attempt-aware corrected verdicts
 
 # Audit
 
-1. `python -m qlab verify --brief`, then `python -m qlab audit --brief`.
+1. `sh scripts/qlab verify --brief`, then `sh scripts/qlab audit --brief`.
 2. Reply with the printed lines. For a written review, delegate to the read-only `auditor` droid with `reports/audit.json`.
 Never "fix" a problem by editing lab state; tampering can only be reported.

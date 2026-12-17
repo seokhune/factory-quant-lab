@@ -27,6 +27,27 @@ A `csv` universe only sees new bars after the CSVs are refreshed, e.g.
 Each paper step stores the prices it used (`bar_sha256`); if a provider later revises a bar,
 the shadow backtest differs and the tracking error shows it.
 
+## Cloud sessions and environments
+
+A fresh cloud computer starts without numpy, pandas or PyYAML, so the first `qlab` command fails
+with "No module named pandas" (the CLI now says to run the setup script). Fix it once per
+environment:
+
+* **Factory Environment:** add this repository and put `bash scripts/setup.sh` in its **repository
+  setup script** (per [Create an Environment](https://docs.factory.com/environments/create),
+  repository scripts run with Bash in the repository directory after the global setup, and stop on
+  failures). The script creates `.venv`, installs the lab with `pip install -e ".[dev]"`, runs
+  `qlab verify` and is safe to run again. Scheduled automations and droids that run on that
+  Environment start with the lab installed.
+* **Anywhere else:** run `bash scripts/setup.sh` once (Windows:
+  `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1`). Images without the `venv` module fall
+  back to a user-site install.
+
+Skills and droids call `sh scripts/qlab ...` (Windows `scripts\qlab.cmd ...`), which uses
+`.venv`'s Python when it exists and the system Python otherwise. In cloud and other headless
+sessions `--open` never starts a browser; it prints the report path instead (also forced by
+`CI` or `QLAB_NO_BROWSER=1`).
+
 ## (a) Factory Automations / Workstreams
 
 In the Factory app, open this repository and create a scheduled automation (Automations or a
@@ -108,7 +129,20 @@ ID; `reasoningEffort` is `low` / `medium` / `high` and is ignored with `inherit`
 
 Tiers live in `lab.yaml` → `models.tiers` (defaults: cheap `claude-haiku-5-5` at 0.04×, mid
 `claude-sonnet-5-5` at 0.8×, strong `claude-opus-5-5` at 1.6×, multipliers as listed on the models
-page in December 2026). Switch profiles with:
+page in December 2026).
+
+> **Example only, not a recommendation and not kept up to date.** The cheapest models shown in the
+> Factory model picker on 2026-12-17 were Claude Haiku 5.5 and GPT-6 Luna (0.04×), GLM-5.3-Flash and
+> MiniMax M3.1 Flash (0.06×); Claude Opus 5.5 was 1.6×. Picker names are display names: before
+> putting one in a tier, copy its **Model ID** from [Available Models](https://docs.factory.com/models)
+> (for example `claude-haiku-5-5`, `gpt-6-luna`, `glm-5.3-flash`, `minimax-m3.1-flash`,
+> `claude-opus-5-5` on that date) and check it still appears in `/model`. Multipliers and promotions
+> change.
+
+The cheap droids were exercised end to end on a Factory cloud droid with Claude Haiku 5.5: the five
+skills were recognised, Python returned the verdict, and a second run was refused.
+
+Switch profiles with:
 
 ```
 python -m qlab models show --profile quality      # what would change
@@ -149,10 +183,11 @@ Notes, all from the Factory docs:
 
 ### 3. One turn per hypothesis
 
-`python -m qlab run <id> --brief` = seal (if not yet sealed) → backtest once → report → audit, in one
-command. A single cheap droid turn does the whole flow; `--sealed-only` refuses instead of sealing a
-draft. All integrity rules still apply: a second `run` is REFUSED (one run per seal) and writes
-nothing.
+`qlab run <id> --confirm <token> --brief` = seal → backtest once → report → audit, in one command,
+so a single cheap droid turn does the whole flow once the user has approved the spec. The token
+comes from `qlab show <id>` (first 10 hex of the future seal hash): without it, or after the draft
+changed, sealing is REFUSED. `--sealed-only` runs an already sealed hypothesis and never seals. All
+integrity rules still apply: a second `run` is REFUSED (one run per seal) and writes nothing.
 
 ### 4. Scheduled paper step on the budget model
 

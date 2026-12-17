@@ -3,12 +3,13 @@
 Pre-registered quant research lab. Agents draft and run commands; **Python enforces every rule and decides every verdict.** Each rule is also a code gate, so breaking it yields REFUSED or ERROR.
 
 ## Commands
-- Research: draft `hypotheses/<id>.yaml` (`/new-hypothesis`, `/new-universe`, `/walk-forward`) -> `python -m qlab run <id> --brief` (seal -> backtest -> report -> audit in one call).
-- Paper (simulation only): `python -m qlab paper start|step|status <id> --brief`.
-- Use `--brief` on every `qlab` command and read only its output. Never open `reports/**/*.html`, CSVs, `results/`, `ledger/` or `paper/` files to get numbers. (Windows: `py -3 -m qlab`; macOS: `python3 -m qlab`.)
+- Run qlab as `sh scripts/qlab <cmd>` (Windows `scripts\qlab.cmd <cmd>`); it uses `.venv` when present. "No module named pandas/qlab" -> `bash scripts/setup.sh` once (Windows `scripts\setup.ps1`).
+- Research: draft (`/new-hypothesis`, `/new-universe`, `/walk-forward`) -> `qlab show <id> --brief` -> **stop, show the SPEC, get the user's explicit yes** -> `qlab run <id> --confirm <token> --brief` (seal -> backtest -> report -> audit).
+- Paper (simulation only): `qlab paper start|step|status <id> --brief`.
+- Use `--brief` and read only command output. Never open `reports/**/*.html`, CSVs, `results/`, `ledger/` or `paper/` files. Do not use `--open` in cloud/headless sessions; give the path.
 
 ## Rules
-1. **Seal before results.** Universe, period, costs, metrics, criteria and validation are SHA-256 sealed before any result. Sealed files are immutable; any change is a new id and a new attempt. [`integrity.seal`, gate `seal`]
+1. **Confirm, then seal before results.** Sealing needs the `--confirm` token from `qlab show`, passed only after the user's explicit yes to that exact spec. Universe, period, costs, metrics, criteria and validation are SHA-256 sealed before any result. Sealed files are immutable; any change is a new id and a new attempt. [`integrity.seal`, gate `seal`]
 2. **One run per seal**, recorded in the hash-chained append-only `ledger/ledger.jsonl`. No reruns. [`check_run_allowed`, gate `ledger`]
 3. **Corrected verdict counts.** Deflated Sharpe with the lab-wide (effective) trial count, Holm across hypotheses. [`stats.py`, `summary.py`, gate `dsr_holm`]
 4. **Holdout stays hidden** until its own seal (`--phase holdout`); do not read raw data past `lab.holdout_start`. [`load_bars_guarded`, gate `holdout`]

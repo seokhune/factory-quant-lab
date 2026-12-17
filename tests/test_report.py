@@ -1,3 +1,4 @@
+import re
 import subprocess
 import sys
 
@@ -22,7 +23,9 @@ def test_cli_flow(lab_dir):
     run = lambda *a: subprocess.run([sys.executable, "-m", "qlab", "--root", str(lab_dir), *a],
                                     capture_output=True, text=True)
     assert run("new", "cli-demo", "--from", "examples/btc-sma-50-200.yaml").returncode == 0
-    assert run("seal", "cli-demo").returncode == 0
+    assert run("seal", "cli-demo").returncode == 1  # sealing needs the confirmation token
+    token = re.search(r"confirm: ([0-9a-f]+)", run("show", "cli-demo", "--brief").stdout).group(1)
+    assert run("seal", "cli-demo", "--confirm", token).returncode == 0
     r = run("backtest", "cli-demo")
     assert r.returncode in (0, 3) and "VERDICT" in r.stdout
     assert run("backtest", "cli-demo").returncode == 1  # rerun refused

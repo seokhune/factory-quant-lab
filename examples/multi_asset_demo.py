@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import shutil
+import re
 import subprocess
 import sys
 import tempfile
@@ -42,7 +43,8 @@ def main() -> int:
             raise SystemExit(r.returncode)
         return r
 
-    q("seal", HID)
+    token = re.search(r"confirm: ([0-9a-f]+)", q("show", HID, "--brief").stdout).group(1)
+    q("seal", HID, "--confirm", token)   # in chat, the agent passes this only after the user's yes
     q("backtest", HID)
     q("report", HID)
     q("seal", HID, "--phase", "holdout")

@@ -11,20 +11,25 @@
 ```bash
 # 1) 클론
 git clone https://github.com/<owner>/factory-quant-lab.git && cd factory-quant-lab
-# 2) 설치 (Python 3.10+)
-pip install -e .
+# 2) .venv에 설치 (Python 3.10+). Windows: powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
+bash scripts/setup.sh
 ```
 
 3. **Factory 데스크톱 앱**(Windows/macOS)에서 `factory-quant-lab` 폴더를 열고 폴더를 신뢰(trust)합니다.
+   클라우드 드로이드 / Factory 웹: 이 레포용 Environment를 만들고 repository setup script에
+   `bash scripts/setup.sh`를 넣습니다 ([docs/automation.md](docs/automation.md#cloud-sessions-and-environments)).
 4. 채팅에 입력:
 
    ```
    /new-hypothesis BTC 50/200 SMA crossover
    ```
 
-5. 차트 확인: 드로이드가 가설을 봉인한 뒤, 동봉된 BTC/USDT 일봉으로 한 번만 백테스트한 뒤
-   `reports/<id>/report.html`(캔들 + 매매 마커, 자산곡선, 낙폭, 월별 수익 히트맵, 지표, 봉인 해시,
-   PASS/FAIL)을 엽니다. `reports/index.html`에 모든 가설이 모입니다.
+5. 드로이드가 초안만 만들고 **멈춥니다**: 유니버스, 기간, 전략, 비용(편도/왕복 bps 명시), 통과 기준과
+   확인 토큰을 보여주고 확인을 묻습니다.
+6. "yes"라고 답하면 `sh scripts/qlab run <id> --confirm <토큰> --brief`로 봉인 → 동봉된 BTC/USDT 일봉으로
+   한 번만 백테스트 → `reports/<id>/report.html`(캔들 + 매매 마커, 자산곡선, 낙폭, 월별 히트맵, 지표,
+   봉인 해시, PASS/FAIL) 작성까지 진행합니다. `reports/index.html`에 모든 가설이 모입니다.
+   파일은 직접 여세요. 클라우드 세션에서는 경로만 출력합니다.
 
 API 키 불필요, 별도 PowerShell 창 없음, 사용자 설정 변경 없음. 모든 것이 이 폴더 안에 있습니다.
 
@@ -43,10 +48,10 @@ append-only 페이퍼 원장과 백테스트 대비 괴리(tracking error)를 �
 
 | 채팅 입력 | 실행 |
 |---|---|
-| `/new-hypothesis <아이디어>` | 초안 후 `python -m qlab run <id> --brief` (봉인 → 백테스트 → 리포트 → 감사 한 번에) |
-| `/seal <id>` | `python -m qlab seal <id>` |
+| `/new-hypothesis <아이디어>` | 초안 + `qlab show`(스펙·비용·토큰) 후 **확인을 기다림**; yes 후 `qlab run <id> --confirm <토큰> --brief` |
+| `/seal <id>` | `qlab show <id>` → 확인 → `qlab seal <id> --confirm <토큰>` |
 | `/backtest <id>` | `python -m qlab run <id> --sealed-only --brief` |
-| `/report <id>` | `python -m qlab report <id> --open` |
+| `/report <id>` | `qlab report <id> --brief` (경로 출력, `--open`은 내 데스크톱에서만) |
 | `/audit` | `python -m qlab verify --brief` + `python -m qlab audit --brief` |
 | `/lab-status` | `python -m qlab status --brief` |
 | `/new-universe <아이디어>` | 다중 자산 유니버스 초안 + 커버리지 확인 (`python -m qlab universe <id>`) |
@@ -77,10 +82,11 @@ append-only 페이퍼 원장과 백테스트 대비 괴리(tracking error)를 �
 
 ```
 python -m qlab new <id> [--from examples/x.yaml] [--strategy sma_cross --params fast=50,slow=200]
-python -m qlab seal <id> [--phase holdout]
+python -m qlab show <id>                                       # 초안 요약(비용 명시) + 확인 토큰
+python -m qlab seal <id> --confirm <토큰> | seal <id> --phase holdout
 python -m qlab backtest <id> [--phase holdout]
 python -m qlab report <id> [--open]
-python -m qlab run <id> [--sealed-only] [--phase holdout] [--open]   # 봉인(필요 시) -> 백테스트 -> 리포트 -> 감사 한 번에
+python -m qlab run <id> [--confirm <토큰> | --sealed-only] [--phase holdout] [--open]   # 봉인(필요 시) -> 백테스트 -> 리포트 -> 감사 한 번에
 python -m qlab dashboard | audit | verify | status | plugins
 python -m qlab models show|apply [--profile budget|balanced|quality|inherit] [--check] [--dry-run]
 python -m qlab universe <id>                                   # 데이터 커버리지 (성과 없음)
@@ -92,6 +98,8 @@ python -m qlab fetch --source binance_public --symbol BTCUSDT --timeframe 1d   #
 
 **모델 라우팅 / 토큰 절약.** 판정은 Python이 내리므로 CLI만 호출하는 드로이드(registrar, backtester, trader, lab-status)는 항상 가장 저렴한 모델을 쓰고, `quality` 프로필에서만 auditor는 중간, researcher는 강한 모델을 씁니다 (기본 `budget`은 전부 저렴한 모델). `lab.yaml`의 `models:`에 tier와 프로필(`budget` 기본, `balanced`, `quality`, `inherit`)이 있고, `python -m qlab models apply --profile quality`가 드로이드 frontmatter의 `model:`/`reasoningEffort:`를 결정적으로 다시 씁니다. 자세한 내용: [docs/automation.md](docs/automation.md#tokens-and-cost).
 
+CLI 봉인에는 `qlab show`/`qlab new`가 출력한 `--confirm <토큰>`(봉인될 해시의 앞 10자리)이 필요해서, 보여준 스펙과 정확히 같은 스펙만 봉인됩니다. 에이전트는 사용자의 명시적 yes 후에만 넘깁니다.
+`sh scripts/qlab ...`(Windows `scripts\qlab.cmd ...`)는 `.venv`가 있으면 그 Python으로 같은 CLI를 실행합니다.
 Windows에서 `python`이 없으면 `py -3 -m qlab ...`, macOS는 `python3 -m qlab ...`.
 
 ## 확장 방법

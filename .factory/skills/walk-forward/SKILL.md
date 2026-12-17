@@ -16,4 +16,4 @@ Validation is part of the seal: add it to a draft, or use a new id.
      pbo: {n_blocks: 16, max_pbo: 0.5}
    ```
    Each configured section becomes a required gate; the grid size feeds the DSR trial count.
-2. `python -m qlab run <id> --brief --open`; reply with the printed lines unchanged.
+2. `sh scripts/qlab show <id> --brief`; STOP and ask for an explicit yes. After it: `sh scripts/qlab run <id> --confirm <token> --brief`.

@@ -19,6 +19,12 @@ def q(lab_dir, *argv):
     return cli.main(["--root", str(lab_dir), *argv])
 
 
+def token(lab_dir, hid):
+    lab = Lab(lab_dir)
+    from qlab.core.loader import build_context
+    return cli.draft_token(lab, build_context(lab), hid)[1]
+
+
 def front(path):
     return models.read_frontmatter_models(Path(path).read_text(encoding="utf-8"))
 
@@ -130,7 +136,7 @@ def test_cap_text_hard_limit():
 
 
 def test_brief_outputs_are_small(lab_dir, capsys):
-    assert q(lab_dir, "run", HID, "--brief") in (0, 3)
+    assert q(lab_dir, "run", HID, "--confirm", token(lab_dir, HID), "--brief") in (0, 3)
     out = capsys.readouterr().out
     assert len(out) < 1500 and "VERDICT" in out and "not investment advice" in out
     assert str(lab_dir) not in out  # relative paths only
@@ -146,7 +152,7 @@ def test_brief_audit_capped_with_many_hypotheses(lab_dir, capsys):
     for i in range(40):
         spec = dict(base, id=f"many-hypotheses-variant-{i:02d}")
         (lab_dir / "hypotheses" / f"{spec['id']}.yaml").write_text(y.safe_dump(spec))
-        assert q(lab_dir, "seal", spec["id"]) == 0
+        assert q(lab_dir, "seal", spec["id"], "--confirm", token(lab_dir, spec["id"])) == 0
     capsys.readouterr()
     assert q(lab_dir, "status", "--brief") == 0
     out = capsys.readouterr().out
@@ -158,7 +164,7 @@ def test_brief_audit_capped_with_many_hypotheses(lab_dir, capsys):
 # -- one-shot run ------------------------------------------------------------------------------
 
 def test_run_one_shot_seals_backtests_reports_audits(lab_dir, capsys):
-    rc = q(lab_dir, "run", HID, "--brief")
+    rc = q(lab_dir, "run", HID, "--confirm", token(lab_dir, HID), "--brief")
     out = capsys.readouterr().out
     assert rc in (0, 3)
     lab = Lab(lab_dir)
@@ -169,21 +175,21 @@ def test_run_one_shot_seals_backtests_reports_audits(lab_dir, capsys):
     assert integrity.verify_lab(lab)["ok"]
     # second call: already sealed, run refused (one run per seal), nothing new in the ledger
     n = len(led.entries())
-    assert q(lab_dir, "run", HID, "--brief") == 1
+    assert q(lab_dir, "run", HID, "--brief") == 1   # already run: refused, no confirm needed to refuse
     assert len(integrity.Ledger(lab.ledger_path).entries()) == n
 
 
 def test_run_sealed_only_refuses_unsealed_draft(lab_dir, capsys):
     assert q(lab_dir, "run", HID, "--sealed-only", "--brief") == 1
     assert not Lab(lab_dir).sealed_path(HID, "insample").exists()
-    assert q(lab_dir, "seal", HID) == 0
+    assert q(lab_dir, "seal", HID, "--confirm", token(lab_dir, HID)) == 0
     assert q(lab_dir, "run", HID, "--sealed-only", "--brief") in (0, 3)
     assert "already sealed" in capsys.readouterr().out
 
 
 # -- skills and droids stay lean ---------------------------------------------------------------
 
-BRIEF_CMDS = re.compile(r"python -m qlab (run|backtest|audit|status|verify|paper)\b[^`]*")
+BRIEF_CMDS = re.compile(r"qlab (run|backtest|audit|status|verify|paper|show)\b[^`]*")
 
 
 def test_skills_and_droids_use_brief_and_stay_short():

@@ -27,7 +27,12 @@ MUTATING = re.compile(
     r"Clear-Content|New-Item|git\s+(checkout|restore|rm|reset|clean))\b|>>?|\bopen\([^)]*['\"][wa]",
     re.IGNORECASE,
 )
-QLAB_CMD = re.compile(r"^\s*(python3?|py(\s+-3(\.\d+)?)?)(\.exe)?\s+-m\s+qlab\b", re.IGNORECASE)
+QLAB_CMD = re.compile(
+    r"^\s*(((\.[\\/])?\.venv[\\/](bin|Scripts)[\\/])?(python3?|py(\s+-3(\.\d+)?)?)(\.exe)?\s+-m\s+qlab\b"
+    r"|(sh\s+)?(\.[\\/])?scripts[\\/]qlab(\.cmd)?(\s|$))",
+    re.IGNORECASE,
+)
+CHAINED = re.compile(r"&&|\|\||[;&|`>]|\$\(")  # a second command or a redirect after a qlab call
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
@@ -92,8 +97,10 @@ def decide(event: dict, root: str = REPO_ROOT):
         return None
     if tool in SHELL_TOOLS:
         cmd = ti.get("command") or ""
-        if not isinstance(cmd, str) or QLAB_CMD.match(cmd):
+        if not isinstance(cmd, str):
             return None
+        if QLAB_CMD.match(cmd) and not CHAINED.search(re.sub(r"\d?>&\d", "", cmd)):
+            return None  # a plain qlab command (only qlab itself may write lab state)
         if not inside(resolve(cwd, cwd), root) and _norm(root, _is_windows_path(root)) not in \
                 _norm(cmd, _is_windows_path(root)):
             return None  # session outside this repo: not our business

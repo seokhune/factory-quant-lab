@@ -31,7 +31,17 @@ Do not commit personal settings to this repository.
   It runs the test suite and `python -m qlab verify` on every push.
 * Optionally sign commits so the ledger history is attributable.
 
-## 5. What hardening cannot do
+## 5. Confirm before sealing
+
+`qlab seal` and the sealing step of `qlab run` refuse without `--confirm <token>`, where the token is
+printed by `qlab show <id>` / `qlab new` and equals the first 10 hex characters of the seal hash the
+draft would get. This guarantees the spec that gets sealed is byte-for-byte the one that was shown,
+and that any later edit needs a fresh show. It cannot prove a human said yes: an agent could call
+`show` and `seal` back to back. The skills forbid that (draft, show, stop, wait for an explicit yes),
+and tests check that every skill and droid seals only with `--confirm` or `--sealed-only`. Keep
+autonomy modest (section 2) if you want the app to ask before each command too.
+
+## 6. What hardening cannot do
 
 A determined user with shell access can always rewrite files. The design goal is that such
 rewriting is **detectable** (hash chain, seal hashes, result hashes) rather than impossible.

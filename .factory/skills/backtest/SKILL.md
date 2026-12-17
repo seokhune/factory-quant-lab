@@ -5,6 +5,5 @@ description: Run an already sealed hypothesis exactly once and report the Python
 
 # Backtest
 
-1. `python -m qlab run <id> --sealed-only --brief --open` (add `--phase holdout` only if the holdout is sealed). Or delegate to the `backtester` droid.
+1. `sh scripts/qlab run <id> --sealed-only --brief` (add `--phase holdout` only if the holdout is sealed). Or delegate to the `backtester` droid. If the hypothesis is not sealed yet, use /seal first.
 2. Reply with the printed lines unchanged. On REFUSED, say so and stop; reruns are not allowed.
-Never open report.html, CSVs, result files or the ledger.

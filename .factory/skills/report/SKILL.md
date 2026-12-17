@@ -1,9 +1,9 @@
 ---
 name: report
-description: Build and open the HTML chart report for a hypothesis and refresh the dashboard. Use when the user asks to see the chart, report or dashboard.
+description: Build the HTML chart report for a hypothesis and refresh the dashboard, then give the paths. Use when the user asks to see the chart, report or dashboard.
 ---
 
 # Report
 
-1. `python -m qlab report <id> --open --brief`, or for all hypotheses `python -m qlab dashboard --open`.
-2. Give the printed paths. The browser shows the chart to the user; do not open or read the HTML yourself.
+1. `sh scripts/qlab report <id> --brief`, or for all hypotheses `sh scripts/qlab dashboard`.
+2. Reply with the printed paths; the user opens them. Add `--open` only if the user asks and is on their own desktop (in cloud or headless sessions it only prints the path). Never read the HTML yourself.

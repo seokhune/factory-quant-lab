@@ -56,11 +56,105 @@ def _ctx(args):
     return lab, build_context(lab)
 
 
-def _open(path: str) -> None:
+def headless() -> bool:
+    """No screen to show a browser on: cloud droids, CI, SSH sessions (or QLAB_NO_BROWSER=1)."""
+    import os
+    if os.environ.get("QLAB_NO_BROWSER") or os.environ.get("CI"):
+        return True
+    return sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def _open(path: str, shown: str = None) -> str:
+    """Open a report in the browser when there is a screen; otherwise only say where it is."""
+    shown = shown or path
+    if headless():
+        return f"(headless: not opening a browser; the file is {shown})"
     try:
         webbrowser.open(Path(path).resolve().as_uri())
+        return "(opened in the browser)"
     except Exception:
-        pass
+        return f"(could not open a browser; the file is {shown})"
+
+
+CONFIRM_LEN = 10
+
+
+def draft_token(lab, ctx, hid: str):
+    """(normalised spec, token). The token is the first CONFIRM_LEN hex chars of the SHA-256 the
+    in-sample seal will have, so it changes whenever the draft (or a lab default it uses) changes."""
+    spec = integrity.read_draft(lab, hid)
+    errs = integrity.validate_spec(lab, ctx, spec, hid)
+    if errs:
+        raise integrity.SealError("hypothesis is not valid:\n  - " + "\n  - ".join(errs))
+    spec = integrity.normalise_spec(lab, spec)
+    return spec, integrity.sha256_hex(integrity.canonical_json(spec))[:CONFIRM_LEN]
+
+
+def require_confirmation(lab, ctx, hid: str, given) -> None:
+    """Sealing from the CLI needs the token printed by `qlab show` / `qlab new`: the spec was shown
+    and has not changed since. Agents must get the user's explicit yes before passing it."""
+    _, token = draft_token(lab, ctx, hid)
+    if not given:
+        raise integrity.SealError(
+            f"sealing {hid} needs confirmation. Show the spec to the user (python -m qlab show {hid} --brief), "
+            f"wait for an explicit yes, then pass --confirm <token>.")
+    if str(given).strip().lower() != token:
+        raise integrity.SealError(
+            f"--confirm {given} does not match the current draft of {hid} (it changed since it was shown). "
+            f"Show it again: python -m qlab show {hid} --brief")
+
+
+def _costs_lines(spec):
+    """Costs as the engines charge them: (fee + slippage) bps per unit of turnover, so buying and
+    later selling the same notional costs twice that. Multi-asset universes use per-class models."""
+    models = spec.get("cost_models") or {}
+    if not models:
+        c = spec.get("costs") or {}
+        side = float(c.get("fee_bps", 0)) + float(c.get("slippage_bps", 0))
+        return [f"  costs: fee {_fmt(c.get('fee_bps'))} + slippage {_fmt(c.get('slippage_bps'))} = {side:g} bps "
+                f"per side (per unit of turnover); full round trip in+out = {2 * side:g} bps"]
+    out = ["  costs per asset class (bps per side per unit of turnover; round trip = 2x):"]
+    for ac, m in sorted(models.items()):
+        s2 = float(m.get("fee_bps", 0)) + float(m.get("slippage_bps", 0))
+        extra = "".join(f", {k.replace('_bps_annual', '')} {float(m[k]):g} bps/yr"
+                        for k in ("borrow_bps_annual", "funding_bps_annual") if float(m.get(k) or 0))
+        out.append(f"    {ac}: fee {float(m.get('fee_bps', 0)):g} + slippage {float(m.get('slippage_bps', 0)):g} "
+                   f"= {s2:g} per side, {2 * s2:g} round trip{extra}")
+    return out
+
+
+def spec_lines(lab, spec, token):
+    u = spec.get("universe") or {}
+    if "assets" in u:
+        assets = ", ".join(f"{a['symbol']}({a.get('asset_class')})" for a in u["assets"][:12])
+        more = f" +{len(u['assets']) - 12}" if len(u["assets"]) > 12 else ""
+        surv = u.get("survivorship") or {}
+        surv_s = next((k for k in ("membership", "static") if k in surv), surv.get("mode") or ("set" if surv else "MISSING"))
+        uni_s = f"{assets}{more}; base {u.get('base_currency')}; survivorship {surv_s}"
+    else:
+        uni_s = f"{','.join(u.get('symbols') or [])} {u.get('timeframe', '')} from {u.get('source')}"
+    st = spec.get("strategy") or {}
+    crit = "; ".join(f"{c['metric']} {c['op']} {c['value']}" for c in spec.get("pass_criteria") or [])
+    lines = [f"SPEC {spec.get('id')} (draft, not sealed)",
+             f"  statement: {spec.get('statement')}",
+             f"  universe: {uni_s}",
+             f"  period: {spec['period']['start']} .. {spec['period']['end']}  (holdout from {lab.settings.get('holdout_start')} stays locked)",
+             f"  strategy: {st.get('name')} {json.dumps(st.get('params') or {}, sort_keys=True)}"]
+    lines += _costs_lines(spec)
+    lines.append(f"  pass criteria: {crit or 'NONE'}")
+    if spec.get("validation"):
+        lines.append("  validation: " + ", ".join(sorted(k for k in spec["validation"] if k != "param_grid")))
+    lines.append(f"  confirm: {token}   (= first {CONFIRM_LEN} hex of the future seal hash)")
+    lines.append("Show this to the user and WAIT for an explicit yes. Sealing is final; any later change is a new attempt.")
+    lines.append(f"After yes: python -m qlab run {spec.get('id')} --confirm {token} --brief")
+    return lines
+
+
+def cmd_show(args):
+    lab, ctx = _ctx(args)
+    spec, token = draft_token(lab, ctx, args.id)
+    emit(spec_lines(lab, spec, token), args.brief)
+    return EXIT_OK
 
 
 def cmd_new(args):
@@ -85,13 +179,20 @@ def cmd_new(args):
                 params[k.strip()] = float(v) if "." in v else int(v)
         overrides["strategy"] = {"name": args.strategy, "params": params}
     path = ctx.get("pipeline").draft(args.id, args.title or "", args.statement or "", overrides, args.force)
-    print(f"Draft written: {path}")
-    print("Edit it if needed, then seal it BEFORE looking at any result:  python -m qlab seal " + args.id)
+    print(f"Draft written: {_rel(lab, path)}")
+    try:
+        spec, token = draft_token(lab, ctx, args.id)
+        emit(spec_lines(lab, spec, token), True)
+    except integrity.SealError as exc:  # e.g. TODO statement: fix the draft, then `qlab show`
+        print(f"Draft not ready to seal yet: {exc}")
+        print(f"Edit hypotheses/{args.id}.yaml, then: python -m qlab show {args.id} --brief")
     return EXIT_OK
 
 
 def cmd_seal(args):
     lab, ctx = _ctx(args)
+    if args.phase == "insample":
+        require_confirmation(lab, ctx, args.id, args.confirm)
     out = ctx.get("pipeline").seal(args.id, args.phase)
     print(f"SEALED {args.id} ({args.phase})")
     print(f"  sha256     : {out['seal_hash']}")
@@ -158,7 +259,7 @@ def cmd_report(args):
     print(f"Report: {_rel(lab, out['report'])}" if args.brief else f"Report:    {out['report']}")
     print(f"Dashboard: {_rel(lab, out['dashboard'])}" if args.brief else f"Dashboard: {out['dashboard']}")
     if args.open:
-        _open(out["report"])
+        print(_open(out["report"], _rel(lab, out["report"]) if args.brief else None))
     return EXIT_OK
 
 
@@ -167,7 +268,7 @@ def cmd_dashboard(args):
     path = ctx.get("dashboard").write()
     print(f"Dashboard: {path}")
     if args.open:
-        _open(str(path))
+        print(_open(str(path)))
     return EXIT_OK
 
 
@@ -246,14 +347,16 @@ def cmd_run(args):
     elif args.sealed_only:
         raise integrity.SealError(f"{hid} ({phase}) is not sealed and --sealed-only was given")
     else:
+        if phase == "insample":
+            require_confirmation(lab, ctx, hid, args.confirm)
         sealed = pipe.seal(hid, phase)
         lines.append(f"SEALED {hid} ({phase}) sha256={sealed['seal_hash'][:16]}.. attempt={sealed['attempt_no']}")
     verdict, out = _backtest(lab, ctx, hid, phase)
     lines += _backtest_lines(hid, phase, verdict, out, args.brief)
     rep = pipe.report(hid)
-    if args.open:
-        _open(rep["report"])
     lines.append(f"Report: {_rel(lab, rep['report'])}  Dashboard: {_rel(lab, rep['dashboard'])}")
+    if args.open:
+        lines.append(_open(rep["report"], _rel(lab, rep["report"])))
     au = _audit(lab)
     lines += _audit_lines(au, args.brief, only=hid)
     lines.append(DISCLAIMER)
@@ -463,14 +566,22 @@ def build_parser():
         s = sub.add_parser(name, help=hlp)
         s.add_argument("id")
         s.add_argument("--phase", default="insample", choices=["insample", "holdout"])
+        if name == "seal":
+            s.add_argument("--confirm", default=None, help="token from `qlab show <id>`, after the user said yes")
         _brief(s)
         s.set_defaults(fn=fn)
+
+    s = sub.add_parser("show", help="summary of a draft (costs explicit) and its confirmation token; writes nothing")
+    s.add_argument("id")
+    _brief(s)
+    s.set_defaults(fn=cmd_show)
 
     s = sub.add_parser("run", help="one shot: seal (if needed) -> backtest -> report -> audit")
     s.add_argument("id")
     s.add_argument("--phase", default="insample", choices=["insample", "holdout"])
     s.add_argument("--sealed-only", dest="sealed_only", action="store_true",
                    help="refuse instead of sealing an unsealed draft")
+    s.add_argument("--confirm", default=None, help="token from `qlab show <id>`; required when run has to seal")
     s.add_argument("--open", action="store_true", help="open the HTML report in the browser")
     _brief(s)
     s.set_defaults(fn=cmd_run)

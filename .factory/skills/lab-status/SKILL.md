@@ -5,5 +5,5 @@ description: Show what is drafted, sealed and run, with the next command. Use wh
 
 # Lab status
 
-1. `python -m qlab status --brief` (`python -m qlab plugins` only if asked what strategies/sources/metrics/gates exist).
-2. Reply with the printed lines and the single next command.
+1. `sh scripts/qlab status --brief` (`sh scripts/qlab plugins` only if asked what strategies/sources/metrics/gates exist).
+2. Reply with the printed lines and the single next step. A draft's next step is /new-hypothesis step 3 (show the spec, get a yes), never sealing on your own.

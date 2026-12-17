@@ -24,6 +24,10 @@ jobs:
       - name: Multi-asset + paper replay demo (offline, throwaway lab copy)
         if: matrix.os == 'ubuntu-latest'
         run: python examples/multi_asset_demo.py
+      - name: Setup script smoke test (fresh .venv, as used by Factory Environments)
+        if: matrix.os != 'windows-latest'
+        shell: bash
+        run: bash scripts/setup.sh && sh scripts/qlab status --brief
       - name: Ledger verify and seal tamper check
         run: python -m qlab verify
       - name: Hook guard smoke test (no-op outside repo)

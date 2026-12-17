@@ -11,20 +11,25 @@ English | [한국어](README.ko.md)
 ```bash
 # 1) clone
 git clone https://github.com/<owner>/factory-quant-lab.git && cd factory-quant-lab
-# 2) install (Python 3.10+)
-pip install -e .
+# 2) install into .venv (Python 3.10+); Windows: powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
+bash scripts/setup.sh
 ```
 
 3. Open the `factory-quant-lab` folder in the **Factory desktop app** (Windows or macOS) and trust the folder.
+   Cloud droid / Factory web: create an Environment for this repository with `bash scripts/setup.sh`
+   as its repository setup script (see [docs/automation.md](docs/automation.md#cloud-sessions-and-environments)).
 4. In the chat, type:
 
    ```
    /new-hypothesis BTC 50/200 SMA crossover
    ```
 
-5. See the chart: the droid seals the idea, backtests it once on the bundled BTC/USDT daily data and
-   opens `reports/<id>/report.html` (candles + trade markers, equity, drawdown, monthly heatmap,
-   metrics, seal hash, PASS/FAIL). `reports/index.html` lists every hypothesis.
+5. The droid drafts the hypothesis and **stops**: it shows the full spec (universe, period, strategy,
+   costs per side and round trip, pass criteria) and a confirmation token, and asks you to confirm.
+6. Reply "yes". The droid runs `sh scripts/qlab run <id> --confirm <token> --brief`: it seals the idea,
+   backtests it once on the bundled BTC/USDT daily data and writes `reports/<id>/report.html`
+   (candles + trade markers, equity, drawdown, monthly heatmap, metrics, seal hash, PASS/FAIL).
+   `reports/index.html` lists every hypothesis. Open the files yourself; in cloud sessions only the path is printed.
 
 No API keys, no side windows, no changes to your user settings. Everything lives in this folder.
 
@@ -45,10 +50,10 @@ There is no broker, no key and no real order anywhere in this repository.
 
 | type in chat | runs |
 |---|---|
-| `/new-hypothesis <idea>` | draft, then `python -m qlab run <id> --brief` (seal → backtest → report → audit in one call) |
-| `/seal <id>` | `python -m qlab seal <id>` |
+| `/new-hypothesis <idea>` | draft + `qlab show` (spec, costs, token), then **stops for your yes**; after it `qlab run <id> --confirm <token> --brief` (seal → backtest → report → audit) |
+| `/seal <id>` | `qlab show <id>`, your yes, then `qlab seal <id> --confirm <token>` |
 | `/backtest <id>` | `python -m qlab run <id> --sealed-only --brief` |
-| `/report <id>` | `python -m qlab report <id> --open` |
+| `/report <id>` | `qlab report <id> --brief` (prints paths; `--open` only on your desktop) |
 | `/audit` | `python -m qlab verify --brief` + `python -m qlab audit --brief` |
 | `/lab-status` | `python -m qlab status --brief` |
 | `/new-universe <idea>` | draft a multi-asset universe, check coverage (`python -m qlab universe <id>`) |
@@ -86,10 +91,11 @@ A project `PreToolUse` hook (`.factory/hooks.json` → `.factory/hooks/guard.py`
 
 ```
 python -m qlab new <id> [--from examples/x.yaml] [--strategy sma_cross --params fast=50,slow=200]
-python -m qlab seal <id> [--phase holdout]
+python -m qlab show <id>                                       # draft summary (costs explicit) + confirmation token
+python -m qlab seal <id> --confirm <token> | seal <id> --phase holdout
 python -m qlab backtest <id> [--phase holdout]
 python -m qlab report <id> [--open]
-python -m qlab run <id> [--sealed-only] [--phase holdout] [--open]   # seal (if needed) -> backtest -> report -> audit
+python -m qlab run <id> [--confirm <token> | --sealed-only] [--phase holdout] [--open]   # seal -> backtest -> report -> audit
 python -m qlab dashboard | audit | verify | status | plugins
 python -m qlab universe <id>                                   # data coverage, no performance
 python -m qlab models show|apply [--profile budget|balanced|quality|inherit] [--check] [--dry-run]
@@ -99,6 +105,10 @@ python -m qlab fetch --source binance_public --symbol BTCUSDT --timeframe 1d   #
 ```
 `run`, `backtest`, `report`, `audit`, `verify`, `status`, `paper` and `models` accept `--brief`: compact
 output (at most 1,400 characters, relative paths) for agents.
+`sh scripts/qlab ...` (Windows `scripts\qlab.cmd ...`) runs the same CLI with `.venv`'s Python when it exists.
+Sealing from the CLI needs `--confirm <token>` from `qlab show`/`qlab new` (the first 10 hex characters of
+the future seal hash), so the sealed spec is exactly the one that was shown; agents pass it only after
+your explicit yes.
 On Windows use `py -3 -m qlab ...` if `python` is not on PATH; on macOS `python3 -m qlab ...`.
 
 ## How to extend

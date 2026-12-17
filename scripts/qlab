@@ -1,0 +1,12 @@
+#!/bin/sh
+# Run `python -m qlab` with the project's .venv Python when it exists, else the system Python.
+# Usage (from the repo root): sh scripts/qlab <command> [args]
+root=$(cd "$(dirname "$0")/.." && pwd)
+for py in "$root/.venv/bin/python" "$root/.venv/Scripts/python.exe"; do
+  [ -x "$py" ] && exec "$py" -m qlab "$@"
+done
+for py in python3 python; do
+  command -v "$py" >/dev/null 2>&1 && exec "$py" -m qlab "$@"
+done
+echo "qlab: no Python found; run: bash scripts/setup.sh" >&2
+exit 2
