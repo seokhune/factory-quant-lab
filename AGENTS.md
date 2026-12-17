@@ -1,35 +1,26 @@
-# AGENTS.md: rules for every agent working in this lab
+# AGENTS.md (rules for every agent in this lab)
 
-This repository is a pre-registered quant research lab. Agents draft ideas and run commands;
-**Python code enforces the rules and decides every verdict.** Each rule below is also a code gate
-(file in brackets), so breaking it produces REFUSED or ERROR, not a quiet success.
+Pre-registered quant research lab. Agents draft and run commands; **Python enforces every rule and decides every verdict.** Each rule is also a code gate, so breaking it yields REFUSED or ERROR.
 
-## Workflow
-`/new-hypothesis` (or `/new-universe` for several assets) -> draft `hypotheses/<id>.yaml` (optionally `/walk-forward`) -> `python -m qlab seal <id>` -> `python -m qlab backtest <id>` -> `python -m qlab report <id>` -> `python -m qlab audit`.
-Paper trading (simulation only): `python -m qlab paper start <id>` -> `python -m qlab paper step` (daily, idempotent) -> `python -m qlab paper status`.
-On Windows use `py -3 -m qlab` if `python` is missing; on macOS `python3 -m qlab`.
+## Commands
+- Research: draft `hypotheses/<id>.yaml` (`/new-hypothesis`, `/new-universe`, `/walk-forward`) -> `python -m qlab run <id> --brief` (seal -> backtest -> report -> audit in one call).
+- Paper (simulation only): `python -m qlab paper start|step|status <id> --brief`.
+- Use `--brief` on every `qlab` command and read only its output. Never open `reports/**/*.html`, CSVs, `results/`, `ledger/` or `paper/` files to get numbers. (Windows: `py -3 -m qlab`; macOS: `python3 -m qlab`.)
 
 ## Rules
-1. **Seal before results.** Hypothesis, universe, period, costs, metrics and pass criteria are sealed with SHA-256 over canonical JSON before any result exists. Sealed files are immutable. Changing anything = a new hypothesis id = another attempt. [`qlab/core/integrity.py: seal, load_sealed`; plugin `gate.seal`]
-2. **No reruns.** One run per seal: the seal's run token is consumed once and every attempt is recorded in the hash-chained, append-only `ledger/ledger.jsonl` (`prev_hash` -> `hash`). [`check_run_allowed`, `Ledger`; plugin `gate.ledger`]
-3. **Multiple-testing correction.** Every result is deflated with the Deflated Sharpe Ratio using the lab-wide attempt count, and Holm-Bonferroni is applied across hypotheses. The *corrected* verdict is the one that counts. [`qlab/core/stats.py`, `qlab/core/summary.py`; plugin `gate.dsr_holm`]
-4. **Holdout stays hidden.** The data loader refuses any bar on/after `lab.holdout_start` unless a valid holdout seal exists for that hypothesis (`--phase holdout`). Do not read raw data files past that date to "peek". [`load_bars_guarded`; plugin `gate.holdout`]
-5. **No lookahead / survivorship.** Weights computed at the close of bar t are executed at the open of bar t+1. A causality probe recomputes weights on truncated history and rejects any strategy whose past weights change. Universes must be point-in-time (no symbols chosen with hindsight). Fees and slippage are on by default (10 + 5 bps). [`causality_probe`; `engine.vector`]
-6. **Missing stays missing.** Missing values are NaN/None/null, never 0. A metric that cannot be computed is `null` and its criterion is ERROR. [`metrics.core`, `evaluate_criteria`]
-7. **Verdict priority ERROR > FAIL > PASS, decided by Python.** Never restate a FAIL or ERROR as success, never compute or override a verdict yourself. [`decide_verdict`, `summary.effective_verdict`]
-8. **Required gates.** `seal`, `ledger`, `holdout`, `dsr_holm` must be mounted. Multi-asset universes also require `universe_pit`, and every validation gate a hypothesis configures (`walk_forward`, `purged_cv`, `pbo`) is required for it. If one is missing the run is ERROR; the CLI re-verifies seal and ledger after every run whatever `lab.yaml` says. [`required_gates_for`, `post_run_verify`]
-9. **Hands off lab state.** Never edit `sealed/`, `ledger/`, `results/` or `paper/` (a PreToolUse hook blocks it; `python -m qlab verify` detects it anyway). Tampering cannot be repaired, only reported.
-10. **Honest reporting.** Every report states that backtest returns are hypothetical, not proof of performance, and not investment advice.
-11. **Multi-asset data.** Every asset declares source, asset class, quote currency and calendar; FX is converted with point-in-time rates; closed-market days are carried and marked stale, missing bars stay NaN, nothing is carried across the holdout boundary; a survivorship rule (membership file or a sealed `static` reason) is mandatory. [`qlab/core/align.py`, `qlab/core/universe.py`; gate `universe_pit`]
-12. **Validation and trials.** Walk-forward, purged + embargoed K-fold and PBO are decided in Python by gate plugins from sealed settings. The DSR uses the effective number of trials per `lab.dsr_trials` and always reports the raw count too. [`qlab/core/validation.py`, `stats.pbo_cscv`, `stats.effective_trials`]
-13. **Paper trading is a simulation.** Only a sealed hypothesis with a corrected PASS can start as `validated`; a non-PASS one only with an explicit `--exploratory` label (shown separately); ERROR never. Sessions are locked to the seal hash, live sessions are forward-only, replay needs an opened holdout, steps are idempotent per bar and recorded in the hash-chained `paper/ledger.jsonl`. [`qlab/core/paper.py`; plugins `paper.engine`, `paper.feed`]
-14. **Textbook strategies only.** Built-in strategies are baselines (equal weight, 60/40, fixed weights, inverse volatility, SMA crossover, buy & hold). Do not add proprietary signals to this public kit.
-
-## Extending
-Add a strategy, data source, metric, gate, reporter or a whole pipeline by dropping one file and listing it in `lab.yaml`. See `docs/extending.md`. Do not edit `qlab/core/` to add features.
+1. **Seal before results.** Universe, period, costs, metrics, criteria and validation are SHA-256 sealed before any result. Sealed files are immutable; any change is a new id and a new attempt. [`integrity.seal`, gate `seal`]
+2. **One run per seal**, recorded in the hash-chained append-only `ledger/ledger.jsonl`. No reruns. [`check_run_allowed`, gate `ledger`]
+3. **Corrected verdict counts.** Deflated Sharpe with the lab-wide (effective) trial count, Holm across hypotheses. [`stats.py`, `summary.py`, gate `dsr_holm`]
+4. **Holdout stays hidden** until its own seal (`--phase holdout`); do not read raw data past `lab.holdout_start`. [`load_bars_guarded`, gate `holdout`]
+5. **No lookahead or survivorship.** Weights at close t trade at open t+1; a causality probe rejects strategies whose past weights change; universes are point in time; costs are on by default. [`causality_probe`, `align.py`, `universe.py`, gate `universe_pit`]
+6. **Missing stays missing** (NaN/null, never 0); an uncomputable metric makes its criterion ERROR.
+7. **ERROR > FAIL > PASS, decided by Python.** Never restate a FAIL/ERROR as success or compute a verdict yourself.
+8. **Required gates** (`seal`, `ledger`, `holdout`, `dsr_holm`, plus `universe_pit` and any configured validation gate) must be mounted or the run is ERROR. [`required_gates_for`, `post_run_verify`]
+9. **Hands off lab state.** Never edit `sealed/`, `ledger/`, `results/`, `paper/` (a hook blocks it; `qlab verify` detects it). Tampering is reported, never repaired.
+10. **Paper is a simulation.** Corrected PASS only (or an explicit `--exploratory` label), locked to the seal, forward-only, hash-chained `paper/ledger.jsonl`. [`core/paper.py`]
+11. **Honest reporting.** Backtests are hypothetical, not proof of performance, not investment advice; paper results are not live performance.
 
 ## Never
-- commit API keys, tokens, personal data or private strategy material
-- add live-trading, broker, exchange-account or order-execution code, or ask for exchange/broker keys
-- describe paper (simulated) results as achievable live performance
-- change criteria after a result is visible
+- add live-trading, broker, exchange-account or order code, or ask for keys
+- commit secrets, personal data or proprietary strategies (built-in strategies are textbook baselines only)
+- edit `qlab/core/` to add features: drop a plugin file and list it in `lab.yaml` (docs/extending.md)

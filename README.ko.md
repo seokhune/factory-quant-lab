@@ -43,19 +43,19 @@ append-only 페이퍼 원장과 백테스트 대비 괴리(tracking error)를 �
 
 | 채팅 입력 | 실행 |
 |---|---|
-| `/new-hypothesis <아이디어>` | 초안 → 봉인 → 백테스트 → 리포트 한 번에 |
+| `/new-hypothesis <아이디어>` | 초안 후 `python -m qlab run <id> --brief` (봉인 → 백테스트 → 리포트 → 감사 한 번에) |
 | `/seal <id>` | `python -m qlab seal <id>` |
-| `/backtest <id>` | `python -m qlab backtest <id>` 후 `report` |
+| `/backtest <id>` | `python -m qlab run <id> --sealed-only --brief` |
 | `/report <id>` | `python -m qlab report <id> --open` |
-| `/audit` | `python -m qlab verify` + `python -m qlab audit` |
-| `/lab-status` | `python -m qlab status` |
+| `/audit` | `python -m qlab verify --brief` + `python -m qlab audit --brief` |
+| `/lab-status` | `python -m qlab status --brief` |
 | `/new-universe <아이디어>` | 다중 자산 유니버스 초안 + 커버리지 확인 (`python -m qlab universe <id>`) |
 | `/walk-forward <id>` | 봉인 전 초안에 walk-forward·퍼지드 CV·PBO 추가 |
 | `/paper-start <id>` | `python -m qlab paper start <id>` (시뮬레이션, PASS만) |
 | `/paper-step` | `python -m qlab paper step` (봉 단위 멱등) + verify + status |
 | `/paper-status` | `python -m qlab paper status` / `report` |
 
-`.factory/droids/`의 프로젝트 드로이드: `researcher`, `registrar`, `backtester`, `auditor`(읽기 전용),
+`.factory/droids/`의 프로젝트 드로이드: `researcher`, `registrar`, `backtester`, `lab-status`, `auditor`(읽기 전용),
 `trader`(모의투자 시뮬레이션 전용, 주문 도구 없음).
 프로젝트 `PreToolUse` 훅(`.factory/hooks.json` → `.factory/hooks/guard.py`)이 `sealed/`, `ledger/`,
 `results/`, `paper/` 수정을 막습니다.
@@ -80,12 +80,18 @@ python -m qlab new <id> [--from examples/x.yaml] [--strategy sma_cross --params 
 python -m qlab seal <id> [--phase holdout]
 python -m qlab backtest <id> [--phase holdout]
 python -m qlab report <id> [--open]
+python -m qlab run <id> [--sealed-only] [--phase holdout] [--open]   # 봉인(필요 시) -> 백테스트 -> 리포트 -> 감사 한 번에
 python -m qlab dashboard | audit | verify | status | plugins
+python -m qlab models show|apply [--profile budget|balanced|quality|inherit] [--check] [--dry-run]
 python -m qlab universe <id>                                   # 데이터 커버리지 (성과 없음)
 python -m qlab paper start <id> [--exploratory] [--replay-from DATE]
 python -m qlab paper step [<id>] [--bars N] [--until DATE] | status [<id>] | report [<id>] | stop <id>
 python -m qlab fetch --source binance_public --symbol BTCUSDT --timeframe 1d   # 키 없이 데이터 갱신
 ```
+`run`, `backtest`, `report`, `audit`, `verify`, `status`, `paper`, `models`는 `--brief`(최대 1,400자, 상대 경로)를 지원합니다. 스킬은 항상 `--brief`를 씁니다.
+
+**모델 라우팅 / 토큰 절약.** 판정은 Python이 내리므로 CLI만 호출하는 드로이드(registrar, backtester, trader, lab-status)는 항상 가장 저렴한 모델을 쓰고, `quality` 프로필에서만 auditor는 중간, researcher는 강한 모델을 씁니다 (기본 `budget`은 전부 저렴한 모델). `lab.yaml`의 `models:`에 tier와 프로필(`budget` 기본, `balanced`, `quality`, `inherit`)이 있고, `python -m qlab models apply --profile quality`가 드로이드 frontmatter의 `model:`/`reasoningEffort:`를 결정적으로 다시 씁니다. 자세한 내용: [docs/automation.md](docs/automation.md#tokens-and-cost).
+
 Windows에서 `python`이 없으면 `py -3 -m qlab ...`, macOS는 `python3 -m qlab ...`.
 
 ## 확장 방법

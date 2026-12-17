@@ -35,11 +35,14 @@ weekdays, with this prompt:
 
 ```
 /paper-step
+Use --brief on every qlab command and read nothing else.
 Then, if any session reports a tracking error above 1% a year or `python -m qlab verify` is not OK,
 summarise it in one line. Do not edit any file under sealed/, ledger/, results/ or paper/.
 ```
 
-Use the `trader` droid if you want the run restricted to `Read`, `LS` and `Execute`. The project
+Pick the cheapest model in the automation's model control (or `cheapest`, see
+[Tokens and cost](#tokens-and-cost)); the run only executes CLI commands and Python decides every
+number. Use the `trader` droid if you want the run restricted to `Read`, `LS` and `Execute`. The project
 hook still blocks edits to `sealed/`, `ledger/`, `results/` and `paper/`. Check Factory's own
 documentation for the exact scheduling UI and which plans include it; nothing in this repository
 depends on it.
@@ -82,3 +85,86 @@ Register-ScheduledTask -TaskName "qlab-paper-step" -Action $a -Trigger $t
 Backtests are one-shot by design (one run per seal), so there is nothing to "re-run nightly".
 What can be scheduled is `python -m qlab audit` (corrected verdicts get stricter as attempts
 grow) and `python -m qlab verify`, which CI already runs on every push.
+
+## Tokens and cost
+
+Every number and verdict in this lab is computed by Python, so model spend is pure overhead: the
+model only has to pick the right command and relay a few lines. The kit is built to keep that
+overhead small.
+
+### 1. Route droids by job weight
+
+Factory credits are charged per model with a multiplier listed on
+[Available Models](https://docs.factory.com/models). Each custom droid can pin its own `model` and
+`reasoningEffort` in its frontmatter, or use `inherit` to follow the parent session
+([Custom droids](https://docs.factory.com/harness/subagents): `model` is `inherit` or a public model
+ID; `reasoningEffort` is `low` / `medium` / `high` and is ignored with `inherit`).
+
+| droid | job | `budget` (default) | `balanced` | `quality` |
+|---|---|---|---|---|
+| registrar, backtester, trader, lab-status | run one `qlab` command, relay its lines | cheap | cheap | cheap |
+| auditor | read `reports/audit.json`, explain | cheap | mid | mid |
+| researcher | word a falsifiable hypothesis | cheap | mid | strong |
+
+Tiers live in `lab.yaml` → `models.tiers` (defaults: cheap `claude-haiku-5-5` at 0.04×, mid
+`claude-sonnet-5-5` at 0.8×, strong `claude-opus-5-5` at 1.6×, multipliers as listed on the models
+page in December 2026). Switch profiles with:
+
+```
+python -m qlab models show --profile quality      # what would change
+python -m qlab models apply --profile quality     # rewrite model:/reasoningEffort: in .factory/droids/*.md
+python -m qlab models apply --check               # CI-style: exit 1 if droids differ from lab.yaml's profile
+```
+
+Only those two frontmatter lines change; prompts and tool lists are left byte for byte, and the same
+profile always produces the same files. `inherit` is a profile too: every droid then follows the
+parent session's model (and, when the parent passes a complexity tier, the Light / Medium / Heavy
+routing in `/settings` → Subagents, per the custom droids page).
+
+Notes, all from the Factory docs:
+
+* A droid pinned to a model your organisation blocks, or to a retired ID, does **not** fall back to
+  the parent model; the Task call errors unless a `modelFallbacks` entry exists. If that happens,
+  edit the tier in `lab.yaml` to a model listed in `/model` and re-apply, or use `--profile inherit`.
+* Bring-your-own-key models: put the exact `custom:` ID shown under Custom Models in
+  `droid exec --help` in a tier, e.g. `{model: "custom:My-Model-0"}`
+  ([Custom Models (BYOK)](https://docs.factory.com/model-independence/byok)). The shorthand only
+  resolves if it is the model's listed ID.
+* Skills have no model field ([Skills](https://docs.factory.com/harness/skills)); a skill runs on the
+  session's model. To run a step on the cheap tier, delegate it to a droid (the skills say which).
+* This kit cannot verify that a model ID still exists offline; `qlab models show` warns when a
+  configured ID is not in its snapshot of the models page. Check `/model` after changing tiers.
+
+### 2. Read a few hundred tokens, not files
+
+* `--brief` on `run`, `backtest`, `report`, `audit`, `verify`, `status`, `paper` and `models` prints
+  only the verdict, the non-PASS gates/criteria, one metrics line, relative paths and the audit row,
+  hard-capped at 1,400 characters (tested). A typical `qlab run <id> --brief` is about 600
+  characters.
+* Skills and droids are told never to open `report.html`, CSVs, `result.json` or ledgers. The HTML is
+  for the human (`--open` shows it in the browser without the model reading it).
+* `AGENTS.md` is loaded into the main session **and every droid**, so it was cut to the rules and
+  the commands (about 2.9k characters); detail lives in `docs/`. Skills are a few lines each and
+  load only when invoked.
+
+### 3. One turn per hypothesis
+
+`python -m qlab run <id> --brief` = seal (if not yet sealed) → backtest once → report → audit, in one
+command. A single cheap droid turn does the whole flow; `--sealed-only` refuses instead of sealing a
+draft. All integrity rules still apply: a second `run` is REFUSED (one run per seal) and writes
+nothing.
+
+### 4. Scheduled paper step on the budget model
+
+Factory Automations let you pick a model and reasoning level per automation; if left unset, runs
+use the default model. Through the automation tools, the model can also be `cheapest` (the
+available built-in model with the lowest multiplier)
+([Custom Automations](https://docs.factory.com/automations/custom)). Suggested setup:
+
+* Trigger: scheduled, e.g. `0 14 * * 1-5` (cron is UTC; plain-language times are converted to a
+  fixed UTC schedule and do not follow daylight saving).
+* Model: the cheap tier (or `cheapest`), reasoning low.
+* Instructions: the `/paper-step` prompt above. With `--brief`, one run reads roughly three short
+  outputs (`verify`, `paper step`, `paper status`), so token use stays flat as the ledger grows.
+
+GitHub Actions and local cron (sections b and c) use no model at all and cost no credits.

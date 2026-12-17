@@ -57,3 +57,23 @@ plugins:
 discover_entry_points: false   # true = also mount every installed "qlab.plugins" entry point
 
 config: {}                     # per-plugin config, keyed by plugin name
+
+# Model routing for the project droids (.factory/droids/*.md). Python decides every verdict, so the
+# droids that only run CLI commands get the cheapest tier; only the researcher (hypothesis wording)
+# benefits from a strong model. Apply with:  python -m qlab models apply --profile budget
+# Field rules (model: inherit | model ID | custom: BYOK ID; reasoningEffort: low|medium|high):
+#   https://docs.factory.com/harness/subagents
+# Model IDs and credit multipliers (check before changing; IDs are retired over time):
+#   https://docs.factory.com/models
+models:
+  profile: budget               # default profile; `qlab models apply` without --profile uses it
+  tiers:
+    cheap:  {model: claude-haiku-5-5,  reasoningEffort: low}     # 0.04x on docs.factory.com/models
+    mid:    {model: claude-sonnet-5-5, reasoningEffort: medium}  # 0.8x
+    strong: {model: claude-opus-5-5,   reasoningEffort: high}    # 1.6x
+    # BYOK: {model: "custom:<exact id from Custom Models in droid exec --help>"}
+  profiles:                     # droid -> tier name, `inherit` (parent session's model) or {model: ...}
+    budget:   {registrar: cheap, backtester: cheap, trader: cheap, lab-status: cheap, auditor: cheap, researcher: cheap}
+    balanced: {registrar: cheap, backtester: cheap, trader: cheap, lab-status: cheap, auditor: mid,   researcher: mid}
+    quality:  {registrar: cheap, backtester: cheap, trader: cheap, lab-status: cheap, auditor: mid,   researcher: strong}
+    inherit:  {registrar: inherit, backtester: inherit, trader: inherit, lab-status: inherit, auditor: inherit, researcher: inherit}

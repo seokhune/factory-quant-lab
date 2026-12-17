@@ -15,6 +15,40 @@ from qlab.core.lab import REQUIRED_GATES, Lab, LabError, find_root, required_gat
 from qlab.core.loader import build_context, entry_points
 
 EXIT_OK, EXIT_INTEGRITY, EXIT_USAGE, EXIT_RUN_ERROR = 0, 1, 2, 3
+BRIEF_CAP = 1400  # chars; --brief output never exceeds this, so a droid reads a few hundred tokens
+DISCLAIMER = "Backtest results are not proof of future performance and not investment advice."
+
+
+def cap_text(text: str, cap: int = BRIEF_CAP) -> str:
+    """Trim to whole lines so the result is at most `cap` characters, saying what was cut."""
+    if len(text) <= cap:
+        return text
+    lines, out, used = text.splitlines(), [], 0
+    for i, ln in enumerate(lines):
+        tail = f"... +{len(lines) - i} more line(s); rerun without --brief for all"
+        if used + len(ln) + 1 + len(tail) > cap:
+            out.append(tail[:cap - used] if used < cap else "")
+            break
+        out.append(ln)
+        used += len(ln) + 1
+    return "\n".join(out)[:cap]
+
+
+def emit(lines, brief: bool) -> None:
+    text = "\n".join(lines)
+    print(cap_text(text) if brief else text)
+
+
+def _rel(lab, path) -> str:
+    """Path relative to the lab root, with forward slashes (short and machine independent)."""
+    try:
+        return Path(path).resolve().relative_to(lab.root).as_posix()
+    except (ValueError, OSError):
+        return str(path)
+
+
+def _fmt(v, nd=4):
+    return "null" if v is None else (f"{v:.{nd}g}" if isinstance(v, float) else str(v))
 
 
 def _ctx(args):
@@ -67,38 +101,62 @@ def cmd_seal(args):
     return EXIT_OK
 
 
-def cmd_backtest(args):
-    lab, ctx = _ctx(args)
-    out = ctx.get("pipeline").run(args.id, args.phase)
+def _backtest(lab, ctx, hid, phase):
+    """Run once and apply the core re-check. Returns (verdict, pipeline output)."""
+    out = ctx.get("pipeline").run(hid, phase)
     # Core re-check, independent of which pipeline/gates are mounted.
     check = integrity.verify_lab(lab)
-    ev = integrity.Ledger(lab.ledger_path).find("run", args.id, args.phase)
+    ev = integrity.Ledger(lab.ledger_path).find("run", hid, phase)
     verdict = out["verdict"]
     try:
-        required = required_gates_for(integrity.load_sealed(lab, args.id, args.phase)[0])
+        required = required_gates_for(integrity.load_sealed(lab, hid, phase)[0])
     except integrity.IntegrityError:
         required = REQUIRED_GATES
     if not ev or not set(required) <= set(ev[0]["payload"].get("gates_seen") or []) or not check["ok"]:
         verdict = "ERROR"
-    print(f"VERDICT {args.id} ({args.phase}): {verdict}   (decided by Python from sealed criteria)")
-    for g in out["gates"]:
-        print(f"  gate {g['gate']:<20} {g['status']:<5} {g['detail']}")
-    for c in out["criteria"]:
-        print(f"  criterion {c['metric']} {c['op']} {c['value']}: {c['status']} ({c['detail']})")
+    return verdict, out
+
+
+def _backtest_lines(hid, phase, verdict, out, brief):
     m = out["metrics"]
     keys = [k for k in ("sharpe", "cagr", "max_drawdown", "n_trades", "dsr", "n_trials") if k in m]
-    print("  " + "  ".join(f"{k}={m[k]:.4g}" if isinstance(m[k], float) else f"{k}={m[k]}" for k in keys))
-    print(f"Result: {out['result_path']}")
-    print("Next: python -m qlab report " + args.id)
-    print("Backtest results are not proof of future performance and not investment advice.")
+    metrics = "  ".join(f"{k}={_fmt(m[k])}" for k in keys)
+    if brief:
+        lines = [f"VERDICT {hid} ({phase}): {verdict}"]
+        bad_g = [g for g in out["gates"] if g["status"] != "PASS"]
+        bad_c = [c for c in out["criteria"] if c["status"] != "PASS"]
+        lines += [f"  gate {g['gate']} {g['status']}: {str(g['detail'])[:120]}" for g in bad_g]
+        lines += [f"  criterion {c['metric']} {c['op']} {c['value']}: {c['status']}" for c in bad_c]
+        if not bad_g and not bad_c:
+            lines.append(f"  all {len(out['gates'])} gates and {len(out['criteria'])} criteria PASS")
+        lines.append("  " + metrics)
+        return lines
+    lines = [f"VERDICT {hid} ({phase}): {verdict}   (decided by Python from sealed criteria)"]
+    for g in out["gates"]:
+        lines.append(f"  gate {g['gate']:<20} {g['status']:<5} {g['detail']}")
+    for c in out["criteria"]:
+        lines.append(f"  criterion {c['metric']} {c['op']} {c['value']}: {c['status']} ({c['detail']})")
+    lines.append("  " + metrics)
+    lines.append(f"Result: {out['result_path']}")
+    return lines
+
+
+def cmd_backtest(args):
+    lab, ctx = _ctx(args)
+    verdict, out = _backtest(lab, ctx, args.id, args.phase)
+    lines = _backtest_lines(args.id, args.phase, verdict, out, args.brief)
+    if not args.brief:
+        lines.append("Next: python -m qlab report " + args.id)
+    lines.append(DISCLAIMER)
+    emit(lines, args.brief)
     return EXIT_RUN_ERROR if verdict == "ERROR" else EXIT_OK
 
 
 def cmd_report(args):
     lab, ctx = _ctx(args)
     out = ctx.get("pipeline").report(args.id)
-    print(f"Report:    {out['report']}")
-    print(f"Dashboard: {out['dashboard']}")
+    print(f"Report: {_rel(lab, out['report'])}" if args.brief else f"Report:    {out['report']}")
+    print(f"Dashboard: {_rel(lab, out['dashboard'])}" if args.brief else f"Dashboard: {out['dashboard']}")
     if args.open:
         _open(out["report"])
     return EXIT_OK
@@ -119,13 +177,13 @@ def cmd_verify(args):
     print(json.dumps(check, indent=2) if args.json else
           ("OK: ledger chain, seals, tokens and results are intact" if check["ok"] else
            "TAMPERING / INCONSISTENCY DETECTED:\n  - " + "\n  - ".join(check["problems"])))
-    if not args.json:
+    if not args.json and not args.brief:
         print(f"seals={check['seals']} runs={check['runs']} attempts={check['attempts']} head={check['ledger_head'][:16]}")
     return EXIT_OK if check["ok"] else EXIT_INTEGRITY
 
 
-def cmd_audit(args):
-    lab = Lab(find_root(args.root))
+def _audit(lab):
+    """Write reports/audit.json and return the report dict (core, no plugins needed)."""
     s = summary.lab_summary(lab)
     chk = s["check"]
     rows = []
@@ -141,21 +199,93 @@ def cmd_audit(args):
     out = lab.reports_dir / "audit.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(integrity.clean_nan(report), indent=2), encoding="utf-8")
-    print(f"AUDIT integrity: {'OK' if chk['ok'] else 'FAILED'}  attempts={s['attempts']}  ledger head={chk['ledger_head'][:16]}")
-    for p in chk["problems"]:
-        print(f"  problem: {p}")
-    for r in rows:
-        dsr = "null" if r["dsr_now"] is None else f"{r['dsr_now']:.3f}"
-        padj = (r["holm"] or {}).get("p_adj")
-        padj = "null" if padj is None else f"{padj:.4f}"
-        print(f"  {r['id']:<28} raw={r['raw_insample']} DSR={dsr} Holm_p_adj={padj} corrected={r['corrected']} holdout={r['holdout']}")
-    print(f"Audit file: {out}")
+    report["path"] = out
+    return report
+
+
+def _audit_row(r):
+    dsr = "null" if r["dsr_now"] is None else f"{r['dsr_now']:.3f}"
+    padj = (r["holm"] or {}).get("p_adj")
+    padj = "null" if padj is None else f"{padj:.4f}"
+    return f"  {r['id']:<28} raw={r['raw_insample']} DSR={dsr} Holm_p_adj={padj} corrected={r['corrected']} holdout={r['holdout']}"
+
+
+def _audit_lines(rep, brief, only=None):
+    lines = [f"AUDIT integrity: {'OK' if rep['integrity_ok'] else 'FAILED'}  attempts={rep['attempts']}"
+             + ("" if brief else f"  ledger head={rep['ledger_head'][:16]}")]
+    lines += [f"  problem: {p}" for p in rep["problems"]]
+    rows = [r for r in rep["hypotheses"] if only is None or r["id"] == only]
+    lines += [_audit_row(r) for r in rows]
+    if brief and only is not None and len(rep["hypotheses"]) > len(rows):
+        lines.append(f"  ({len(rep['hypotheses']) - len(rows)} other hypotheses: python -m qlab audit --brief)")
+    return lines
+
+
+def cmd_audit(args):
+    lab = Lab(find_root(args.root))
+    rep = _audit(lab)
+    lines = _audit_lines(rep, args.brief)
+    lines.append(f"Audit file: {_rel(lab, rep['path']) if args.brief else rep['path']}")
     try:
         lab2, ctx = _ctx(args)
-        print(f"Dashboard: {ctx.get('dashboard').write()}")
+        dash = ctx.get("dashboard").write()
+        lines.append(f"Dashboard: {_rel(lab, dash) if args.brief else dash}")
     except Exception as exc:  # dashboard plugin may be unmounted; the audit itself is core
-        print(f"(dashboard not written: {exc})")
-    return EXIT_OK if chk["ok"] else EXIT_INTEGRITY
+        lines.append(f"(dashboard not written: {exc})")
+    emit(lines, args.brief)
+    return EXIT_OK if rep["integrity_ok"] else EXIT_INTEGRITY
+
+
+def cmd_run(args):
+    """One shot: seal (if needed) -> backtest -> report -> audit, compact output for one droid turn."""
+    lab, ctx = _ctx(args)
+    hid, phase, pipe = args.id, args.phase, ctx.get("pipeline")
+    lines = []
+    if lab.sealed_path(hid, phase).exists():
+        lines.append(f"seal: already sealed ({phase}), not resealed")
+    elif args.sealed_only:
+        raise integrity.SealError(f"{hid} ({phase}) is not sealed and --sealed-only was given")
+    else:
+        sealed = pipe.seal(hid, phase)
+        lines.append(f"SEALED {hid} ({phase}) sha256={sealed['seal_hash'][:16]}.. attempt={sealed['attempt_no']}")
+    verdict, out = _backtest(lab, ctx, hid, phase)
+    lines += _backtest_lines(hid, phase, verdict, out, args.brief)
+    rep = pipe.report(hid)
+    if args.open:
+        _open(rep["report"])
+    lines.append(f"Report: {_rel(lab, rep['report'])}  Dashboard: {_rel(lab, rep['dashboard'])}")
+    au = _audit(lab)
+    lines += _audit_lines(au, args.brief, only=hid)
+    lines.append(DISCLAIMER)
+    emit(lines, args.brief)
+    if not au["integrity_ok"]:
+        return EXIT_INTEGRITY
+    return EXIT_RUN_ERROR if verdict == "ERROR" else EXIT_OK
+
+
+def cmd_models(args):
+    from qlab import models as mdl
+    lab = Lab(find_root(args.root))
+    cfg = mdl.settings(lab.config)
+    profile = args.profile or cfg["profile"]
+    plan = mdl.resolve(cfg, profile)
+    droids_dir = lab.root / ".factory" / "droids"
+    write = args.action == "apply" and not args.check and not args.dry_run
+    rows = mdl.apply(droids_dir, plan, write=write)
+    verb = "changed" if write else ("differs" if args.action == "show" else "would change")
+    lines = [f"MODELS profile={profile} ({'written' if write else 'not written'})"]
+    for r in rows:
+        eff = f" reasoningEffort={r['reasoningEffort']}" if r.get("reasoningEffort") else ""
+        st = {"changed": verb, "ok": "ok", "missing": "missing file"}[r["status"]]
+        before = r.get("before") or {}
+        was = "" if r["status"] != "changed" else f" (was {before.get('model')}" + (
+            f"/{before.get('reasoningEffort')})" if before.get("reasoningEffort") else ")")
+        lines.append(f"  {r['droid']:<11} model={r['model']}{eff}  {st}{was}")
+    lines += ["  warning: " + w for w in mdl.warnings(plan)]
+    emit(lines, args.brief)
+    if args.check and any(r["status"] != "ok" for r in rows):
+        return EXIT_INTEGRITY
+    return EXIT_OK
 
 
 def cmd_status(args):
@@ -163,19 +293,25 @@ def cmd_status(args):
     s = summary.lab_summary(lab)
     sealed = {h["id"] for h in s["hypotheses"]}
     drafts = sorted(p.stem for p in lab.hypotheses_dir.glob("*.yaml")) if lab.hypotheses_dir.exists() else []
-    print(f"Lab: {lab.root.name}  integrity={'OK' if s['check']['ok'] else 'PROBLEMS'}  attempts={s['attempts']}")
-    print(f"Holdout boundary configured: {'yes' if lab.settings.get('holdout_start') else 'no'}")
+    b = args.brief
+    lines = [f"Lab: {lab.root.name}  integrity={'OK' if s['check']['ok'] else 'PROBLEMS'}  attempts={s['attempts']}"]
+    if not b:
+        lines.append(f"Holdout boundary configured: {'yes' if lab.settings.get('holdout_start') else 'no'}")
     for d in drafts:
         if d not in sealed:
-            print(f"  draft    {d:<28} -> python -m qlab seal {d}")
+            lines.append(f"  draft    {d:<28} -> " + (f"python -m qlab run {d} --brief" if b else f"python -m qlab seal {d}"))
     for h in s["hypotheses"]:
         ins = h.get("insample")
-        nxt = "python -m qlab backtest " + h["id"] if not ins else (
-            "python -m qlab report " + h["id"] if not lab.report_path(h["id"]).exists() else "done")
-        print(f"  sealed   {h['id']:<28} corrected={h.get('corrected')}  next: {nxt}")
+        if b:
+            nxt = f"python -m qlab run {h['id']} --brief" if not ins else "done"
+        else:
+            nxt = "python -m qlab backtest " + h["id"] if not ins else (
+                "python -m qlab report " + h["id"] if not lab.report_path(h["id"]).exists() else "done")
+        lines.append(f"  sealed   {h['id']:<28} corrected={h.get('corrected')}  next: {nxt}")
     rep = lab.reports_dir / "index.html"
     if rep.exists():
-        print(f"Dashboard: {rep}")
+        lines.append(f"Dashboard: {_rel(lab, rep) if b else rep}")
+    emit(lines, b)
     return EXIT_OK
 
 
@@ -216,12 +352,14 @@ def cmd_paper(args):
         if not ctx.has(svc):
             raise LookupError(f"paper trading needs plugin providing '{svc}' (paper.engine, paper.feed in lab.yaml)")
     eng = ctx.get("paper_engine")
-    print("SIMULATION ONLY - no broker, no keys, no real orders.")
+    lines = ["SIMULATION ONLY - no broker, no keys, no real orders."]
+    b = getattr(args, "brief", False)
     if args.action == "start":
         out = eng.start(args.id, exploratory=args.exploratory, replay_from=args.replay_from, capital=args.capital)
-        print(f"PAPER START {args.id}: session {out['session']}  label={out['label']}  mode={out['mode']}")
-        print(f"  locked to seal of {args.id}; first bar: "
-              f"{out['start_bar'] or 'the first complete bar after ' + str(out['after_bar'])}")
+        lines.append(f"PAPER START {args.id}: session {out['session']}  label={out['label']}  mode={out['mode']}")
+        lines.append(f"  locked to seal of {args.id}; first bar: "
+                     f"{out['start_bar'] or 'the first complete bar after ' + str(out['after_bar'])}")
+        emit(lines, b)
         return EXIT_OK
     ids = [args.id] if args.id else sorted({s["hypothesis_id"] for s in pcore.sessions(lab).values()
                                              if args.action != "step" or s["stop"] is None})
@@ -230,33 +368,43 @@ def cmd_paper(args):
             out = eng.step(hid, max_bars=args.bars, until=args.until)
             msg = ("no new bar (already up to date)" if out["skipped"]
                    else f"{len(out['new_bars'])} bar(s): {out['new_bars'][0][:10]} .. {out['new_bars'][-1][:10]}")
-            print(f"PAPER STEP {hid}: {msg}")
+            lines.append(f"PAPER STEP {hid}: {msg}")
         if ctx.has("paper_reporter"):
             for hid in ids:
-                print(f"  paper report: {ctx.get('paper_reporter').write(hid)}")
-            print(f"Dashboard: {ctx.get('dashboard').write()}")
+                path = ctx.get('paper_reporter').write(hid)
+                if not b:
+                    lines.append(f"  paper report: {path}")
+            dash = ctx.get('dashboard').write()
+            if not b:
+                lines.append(f"Dashboard: {dash}")
+        emit(lines, b)
         return EXIT_OK
     if args.action == "stop":
         out = eng.stop(args.id, args.reason or "")
-        print(f"PAPER STOP {args.id}: session {out['session']} closed")
+        lines.append(f"PAPER STOP {args.id}: session {out['session']} closed")
+        emit(lines, b)
         return EXIT_OK
     if args.action == "report":
         for hid in ids:
-            print(f"Paper report: {ctx.get('paper_reporter').write(hid)}")
-        print(f"Dashboard: {ctx.get('dashboard').write()}")
+            path = ctx.get('paper_reporter').write(hid)
+            lines.append(f"Paper report: {_rel(lab, path) if b else path}")
+        dash = ctx.get('dashboard').write()
+        lines.append(f"Dashboard: {_rel(lab, dash) if b else dash}")
+        emit(lines, b)
         return EXIT_OK
     # status
     items = ctx.get("paper_reporter").summaries() if ctx.has("paper_reporter") else []
     if args.id:
         items = [i for i in items if i["hypothesis_id"] == args.id]
     if not items:
-        print("no paper sessions")
+        lines.append("no paper sessions")
     for i in items:
         st = i["stats"]
         f = lambda k: "null" if st.get(k) is None else f"{st[k]:.4g}"
-        print(f"  {i['session']:<28} {i['label']:<11} {i['mode']:<6} {i['status']:<7} last={str(i['last_bar'])[:10]} "
-              f"bars={st.get('n_bars', 0)} ret={f('total_return')} sharpe={f('sharpe_so_far')} "
-              f"maxdd={f('max_drawdown')} TE={f('tracking_error')}")
+        lines.append(f"  {i['session']:<28} {i['label']:<11} {i['mode']:<6} {i['status']:<7} "
+                     f"last={str(i['last_bar'])[:10]} bars={st.get('n_bars', 0)} ret={f('total_return')} "
+                     f"sharpe={f('sharpe_so_far')} maxdd={f('max_drawdown')} TE={f('tracking_error')}")
+    emit(lines, b)
     return EXIT_OK
 
 
@@ -286,6 +434,12 @@ def cmd_universe(args):
     return EXIT_OK
 
 
+def _brief(s):
+    s.add_argument("--brief", action="store_true",
+                   help=f"compact output (at most {BRIEF_CAP} chars) for agents; skills use it by default")
+    return s
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="qlab", description="Pre-registered quant research lab")
     p.add_argument("--root", default=None, help="lab folder (default: nearest folder with lab.yaml)")
@@ -309,11 +463,30 @@ def build_parser():
         s = sub.add_parser(name, help=hlp)
         s.add_argument("id")
         s.add_argument("--phase", default="insample", choices=["insample", "holdout"])
+        _brief(s)
         s.set_defaults(fn=fn)
+
+    s = sub.add_parser("run", help="one shot: seal (if needed) -> backtest -> report -> audit")
+    s.add_argument("id")
+    s.add_argument("--phase", default="insample", choices=["insample", "holdout"])
+    s.add_argument("--sealed-only", dest="sealed_only", action="store_true",
+                   help="refuse instead of sealing an unsealed draft")
+    s.add_argument("--open", action="store_true", help="open the HTML report in the browser")
+    _brief(s)
+    s.set_defaults(fn=cmd_run)
+
+    s = sub.add_parser("models", help="route droids to models from lab.yaml models: profiles")
+    s.add_argument("action", choices=["show", "apply"])
+    s.add_argument("--profile", default=None, help="budget | balanced | quality | inherit | your own")
+    s.add_argument("--check", action="store_true", help="apply: exit 1 if any droid differs, write nothing")
+    s.add_argument("--dry-run", dest="dry_run", action="store_true", help="apply: show changes, write nothing")
+    _brief(s)
+    s.set_defaults(fn=cmd_models)
 
     s = sub.add_parser("report", help="write reports/<id>/report.html and the dashboard")
     s.add_argument("id")
     s.add_argument("--open", action="store_true")
+    _brief(s)
     s.set_defaults(fn=cmd_report)
 
     s = sub.add_parser("dashboard", help="write reports/index.html")
@@ -322,10 +495,11 @@ def build_parser():
 
     s = sub.add_parser("verify", help="tamper check of ledger, seals and results")
     s.add_argument("--json", action="store_true")
+    _brief(s)
     s.set_defaults(fn=cmd_verify)
 
-    sub.add_parser("audit", help="integrity + attempt-aware corrected verdicts").set_defaults(fn=cmd_audit)
-    sub.add_parser("status", help="what is drafted, sealed, run").set_defaults(fn=cmd_status)
+    _brief(sub.add_parser("audit", help="integrity + attempt-aware corrected verdicts")).set_defaults(fn=cmd_audit)
+    _brief(sub.add_parser("status", help="what is drafted, sealed, run")).set_defaults(fn=cmd_status)
     sub.add_parser("plugins", help="list mounted plugins and registries").set_defaults(fn=cmd_plugins)
 
     s = sub.add_parser("universe", help="data coverage of a hypothesis universe (no performance)")
@@ -342,6 +516,7 @@ def build_parser():
     s.add_argument("--bars", type=int, default=None, help="max bars to process in this step")
     s.add_argument("--until", default=None, help="process bars up to this date")
     s.add_argument("--reason", default=None)
+    _brief(s)
     s.set_defaults(fn=cmd_paper)
 
     s = sub.add_parser("fetch", help="download OHLCV to a CSV through a data plugin")
@@ -373,9 +548,17 @@ def main(argv=None) -> int:
     except integrity.IntegrityError as exc:
         print(f"INTEGRITY ERROR: {exc}", file=sys.stderr)
         return EXIT_INTEGRITY
+    except _models_error() as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return EXIT_USAGE
     except (LabError, FileNotFoundError, FileExistsError, ValueError, LookupError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return EXIT_USAGE
+
+
+def _models_error():
+    from qlab.models import ModelsError
+    return ModelsError
 
 
 def _paper_error():

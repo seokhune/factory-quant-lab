@@ -45,20 +45,27 @@ There is no broker, no key and no real order anywhere in this repository.
 
 | type in chat | runs |
 |---|---|
-| `/new-hypothesis <idea>` | draft → seal → backtest → report, in one go |
+| `/new-hypothesis <idea>` | draft, then `python -m qlab run <id> --brief` (seal → backtest → report → audit in one call) |
 | `/seal <id>` | `python -m qlab seal <id>` |
-| `/backtest <id>` | `python -m qlab backtest <id>` then `report` |
+| `/backtest <id>` | `python -m qlab run <id> --sealed-only --brief` |
 | `/report <id>` | `python -m qlab report <id> --open` |
-| `/audit` | `python -m qlab verify` + `python -m qlab audit` |
-| `/lab-status` | `python -m qlab status` |
+| `/audit` | `python -m qlab verify --brief` + `python -m qlab audit --brief` |
+| `/lab-status` | `python -m qlab status --brief` |
 | `/new-universe <idea>` | draft a multi-asset universe, check coverage (`python -m qlab universe <id>`) |
 | `/walk-forward <id>` | add walk-forward, purged CV and PBO to a draft before sealing |
 | `/paper-start <id>` | `python -m qlab paper start <id>` (simulation, PASS only) |
 | `/paper-step` | `python -m qlab paper step` (idempotent per bar) + verify + status |
 | `/paper-status` | `python -m qlab paper status` / `report` |
 
-Project droids in `.factory/droids/`: `researcher`, `registrar`, `backtester`, `auditor` (read-only),
-`trader` (paper simulation only, no order tools).
+Project droids in `.factory/droids/`: `researcher`, `registrar`, `backtester`, `lab-status`, `auditor`
+(read-only), `trader` (paper simulation only, no order tools).
+
+**Model routing and token budget.** Python decides every verdict, so the droids that only run CLI
+commands do not need a strong model. `lab.yaml` → `models:` defines tiers (cheap / mid / strong) and
+profiles (`budget` default, `balanced`, `quality`, `inherit`); `python -m qlab models apply --profile
+quality` rewrites the `model:` / `reasoningEffort:` frontmatter of every droid deterministically.
+Skills call `qlab ... --brief` (output capped at 1,400 characters) and never open HTML, CSV or ledger
+files. Details and cost notes: [docs/automation.md](docs/automation.md#tokens-and-cost).
 A project `PreToolUse` hook (`.factory/hooks.json` → `.factory/hooks/guard.py`) blocks edits to
 `sealed/`, `ledger/`, `results/` and `paper/`.
 
@@ -82,12 +89,16 @@ python -m qlab new <id> [--from examples/x.yaml] [--strategy sma_cross --params 
 python -m qlab seal <id> [--phase holdout]
 python -m qlab backtest <id> [--phase holdout]
 python -m qlab report <id> [--open]
+python -m qlab run <id> [--sealed-only] [--phase holdout] [--open]   # seal (if needed) -> backtest -> report -> audit
 python -m qlab dashboard | audit | verify | status | plugins
 python -m qlab universe <id>                                   # data coverage, no performance
+python -m qlab models show|apply [--profile budget|balanced|quality|inherit] [--check] [--dry-run]
 python -m qlab paper start <id> [--exploratory] [--replay-from DATE]
 python -m qlab paper step [<id>] [--bars N] [--until DATE] | status [<id>] | report [<id>] | stop <id>
 python -m qlab fetch --source binance_public --symbol BTCUSDT --timeframe 1d   # refresh data, no key
 ```
+`run`, `backtest`, `report`, `audit`, `verify`, `status`, `paper` and `models` accept `--brief`: compact
+output (at most 1,400 characters, relative paths) for agents.
 On Windows use `py -3 -m qlab ...` if `python` is not on PATH; on macOS `python3 -m qlab ...`.
 
 ## How to extend
