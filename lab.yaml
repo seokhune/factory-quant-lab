@@ -28,9 +28,13 @@ plugins:
   - data.binance_public
   - data.ccxt          # needs: pip install -e .[ccxt]   (loaded lazily)
   - data.yfinance      # needs: pip install -e .[yfinance] (loaded lazily)
+  - data.binance_vision  # Binance public archive (spot + USD-M perps, funding), checksum-verified, cached
+  - data.fred          # FRED series, keyless (latest revised values: set publication_lag_days)
   - calendar.builtin   # crypto_24_7, fx_24_5, weekdays, nyse
   - engine.vector      # single-asset path (v1)
   - engine.portfolio   # multi-asset weights-based path
+  - execution.lean     # opt-in per hypothesis (execution_model:): maker/taker, volume-share slippage,
+                       # limit/stop fills on bars, perpetual funding (rules ported from QuantConnect LEAN)
   - strategy.sma_cross
   - strategy.buy_and_hold
   - strategy.equal_weight
@@ -56,6 +60,7 @@ plugins:
   - paper.feed          # paper trading (simulation only): latest public bars via the data plugins
   - paper.engine        # simulated fills + hash-chained paper/ledger.jsonl
   - report.paper        # reports/paper/<id>.html and the dashboard paper section
+  # - report.quantstats # optional tear sheet, needs: pip install -e .[quantstats] (skipped if missing)
   # Your own plugins:
   # - strategy.my_idea                 # strategies/my_idea.py or qlab/strategies/my_idea.py
   # - {path: plugins/my_metric.py}     # any file exposing apply(ctx, config)
@@ -64,6 +69,7 @@ plugins:
 discover_entry_points: false   # true = also mount every installed "qlab.plugins" entry point
 
 config: {}                     # per-plugin config, keyed by plugin name
+# e.g. gate.universe_pit: {listing_ledger: data/universes/binance_listing_ledger.csv}
 
 # Model routing for the project droids (.factory/droids/*.md). Python decides every verdict, so the
 # droids that only run CLI commands get the cheapest tier; only the researcher (hypothesis wording)

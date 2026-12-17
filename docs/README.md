@@ -6,6 +6,7 @@
 | [architecture.md](architecture.md) | how the core, plugins, gates and ledger fit together |
 | [extending.md](extending.md) | add a strategy, data source, metric, gate, reporter or engine |
 | [multi-asset.md](multi-asset.md) | calendars, point-in-time FX and membership, portfolio engine, validation gates |
+| [data-and-execution.md](data-and-execution.md) | Binance archive + delisted-inclusive listing ledger, LEAN-style fills/fees/slippage/funding, FRED, QuantStats |
 | [automation.md](automation.md) | cloud sessions and Environments, scheduled paper steps, tokens and cost |
 | [hardening.md](hardening.md) | optional user-level settings and branch protection |
 | [../AGENTS.md](../AGENTS.md) | the rules every agent in the lab follows |

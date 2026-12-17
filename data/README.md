@@ -30,4 +30,7 @@ python -m qlab fetch --source yfinance --symbol SPY --out data/sample/SPY_1d.csv
 python -m qlab fetch --source binance_public --symbol BTCUSDT --out data/sample/BTCUSDT_1d.csv
 ```
 
-`data/cache/` is git-ignored for your own downloads.
+`data/cache/` is git-ignored for your own downloads (the `binance_vision` and `fred` sources cache there;
+see [docs/data-and-execution.md](../docs/data-and-execution.md)). Binance archive files
+(`data.binance.vision`) are subject to Binance's terms; FRED data is subject to the FRED terms of use
+(https://fred.stlouisfed.org/legal/) and some series carry their own copyright notes.
